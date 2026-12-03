@@ -15,6 +15,7 @@ public sealed class PaperBatchItem : ObservableObject
     private bool _isApproved;
     private bool _isEnabled = true;
     private double _progress;
+    private byte[]? _thumbnail;
 
     public int Serial { get => _serial; set => SetProperty(ref _serial, value); }
     public string FluteCode { get => _fluteCode; set => SetProperty(ref _fluteCode, value); }
@@ -26,4 +27,5 @@ public sealed class PaperBatchItem : ObservableObject
     public bool IsApproved { get => _isApproved; set => SetProperty(ref _isApproved, value); }
     public bool IsEnabled { get => _isEnabled; set => SetProperty(ref _isEnabled, value); }
     public double Progress { get => _progress; set => SetProperty(ref _progress, value); }
+    public byte[]? Thumbnail { get => _thumbnail; set => SetProperty(ref _thumbnail, value); }
 }

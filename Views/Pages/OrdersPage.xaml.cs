@@ -118,6 +118,17 @@ public partial class OrdersPage : UserControl, ITestPage
         Sheet.FrozenColumnCount = FrozenCombo.SelectedIndex;
     }
 
+    private void ExportStyleCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (DataContext is not OrdersPageViewModel vm || ExportStyleCombo is null || ExportStyleCombo.SelectedIndex < 0) return;
+        vm.ExportStyleMode = ExportStyleCombo.SelectedIndex switch
+        {
+            1 => LightExcel.DataExchange.XlsxStyleMode.MatchView,
+            2 => LightExcel.DataExchange.XlsxStyleMode.None,
+            _ => LightExcel.DataExchange.XlsxStyleMode.LightPrint
+        };
+    }
+
     private void ApplyComputedMerge_Click(object sender, RoutedEventArgs e)
     {
         if (Sheet.DataRowCount == 0)

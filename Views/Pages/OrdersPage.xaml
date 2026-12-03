@@ -15,11 +15,21 @@
                     ToolTip="用文件中的全部订单替换源数据，保留当前筛选条件。"
                     Padding="10,5" Margin="0,0,8,4" />
             <Button Content="导出当前视图" Command="{Binding ExportCommand}"
-                    ToolTip="将当前筛选结果按表格顺序导出为 Excel，包含屏幕外符合条件的行。"
+                    ToolTip="将当前筛选结果按表格顺序导出为 Excel（默认平铺全数据不合并，按所选样式还原）。"
                     CommandParameter="{Binding ElementName=Sheet}" Padding="10,5" Margin="0,0,8,4" />
             <Button Content="导出全部源数据" Command="{Binding ExportSourceCommand}"
                     ToolTip="按原始集合顺序导出所有已加载或导入的订单。"
-                    Padding="10,5" Margin="0,0,12,4" />
+                    Padding="10,5" Margin="0,0,8,4" />
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,4">
+                <TextBlock Text="导出样式：" Foreground="{DynamicResource LightExcel.Muted}" VerticalAlignment="Center" Margin="0,0,4,0" />
+                <ComboBox x:Name="ExportStyleCombo" Width="116" SelectedIndex="0" SelectionChanged="ExportStyleCombo_SelectionChanged"
+                          ToolTip="浅色打印：浅色底+保留页面条件着色（默认）；1:1还原：完整还原当前深/浅色页面；极速纯数据：跳过样式采样。"
+                          VerticalAlignment="Center">
+                    <ComboBoxItem Content="浅色打印(默认)" />
+                    <ComboBoxItem Content="1:1 还原页面" />
+                    <ComboBoxItem Content="极速纯数据" />
+                </ComboBox>
+            </StackPanel>
             <Button Content="清空筛选" Click="ClearFilter_Click"
                     ToolTip="清除所有列的筛选条件，恢复全量视图。"
                     Padding="10,5" Margin="0,0,8,4" />
@@ -123,7 +133,7 @@
         </StackPanel>
 
         <Border Background="{DynamicResource LightExcel.Surface}" BorderBrush="{DynamicResource LightExcel.Border}" BorderThickness="1" CornerRadius="10" Padding="1">
-            <sheet:SpreadsheetVisual CanUserCopyPaste="False"  CanUserHideColumns="True"  x:Name="Sheet" IsLayoutPersistenceEnabled="True" ItemsSource="{Binding SourceOrders}" Headers="{Binding OrderHeaders}"
+            <sheet:SpreadsheetVisual  WheelMovesSelection="True" CanUserCopyPaste="False"  CanUserHideColumns="True"  x:Name="Sheet" IsLayoutPersistenceEnabled="True" ItemsSource="{Binding SourceOrders}" Headers="{Binding OrderHeaders}"
                                      ViewItems="{Binding ViewOrders, Mode=OneWayToSource}" 
                                      ViewChangedMethod="OnOrdersViewChanged" MergeKeyPath="OrderNo"
                                      CanSelectMultipleRows="True" SelectedItems="{Binding SelectedOrders, Mode=OneWayToSource}"

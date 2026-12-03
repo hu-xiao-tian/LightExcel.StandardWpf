@@ -5,6 +5,7 @@ using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using LightExcel.Controls;
+using LightExcel.DataExchange;
 using LightExcel.Models;
 using LightExcel.StandardWpf.Models;
 
@@ -23,11 +24,30 @@ public sealed class FeatureShowcasePageViewModel : ObservableObject, IDisposable
     private bool _isLightTheme;
     private bool _isAutoMergeEnabled;
     private bool _isManualMergeEnabled;
+    private int _exportStyleIndex;
+    private bool _exportExcludeActionColumns = true;
+    private bool _exportUseToggleDisplayText = true;
+    private bool _exportUseCheckBoxSymbols = true;
+    private bool _exportIncludeImages = true;
+    private bool _exportIncludeMerges;
     private object? _summaryItem;
     private string _actionLog =
         "提示：本页采用纯 MVVM 写法，所有列使用星号比例宽度（* / 100*）无多余横向滚动条；可体验禁止选中、7 种格内控件、自动换肤右键菜单，以及自动合并/代码流式求和/二维 Grid 合并。";
 
-    public ObservableCollection<PaperBatchItem> Batches { get; } = [];
+    private ObservableCollection<PaperBatchItem> _batches = [];
+    public ObservableCollection<PaperBatchItem> Batches
+    {
+        get => _batches;
+        private set
+        {
+            if (ReferenceEquals(_batches, value)) return;
+            DetachBatches(_batches);
+            _batches = value;
+            AttachBatches(_batches);
+            OnPropertyChanged();
+            RefreshSummary();
+        }
+    }
     public IReadOnlyList<string> ShiftOptions { get; } = ["早班", "中班", "晚班"];
 
     public bool IsSelectionEnabled { get => _isSelectionEnabled; set => SetProperty(ref _isSelectionEnabled, value); }
@@ -50,6 +70,12 @@ public sealed class FeatureShowcasePageViewModel : ObservableObject, IDisposable
 
     public bool IsAutoMergeEnabled { get => _isAutoMergeEnabled; set => SetProperty(ref _isAutoMergeEnabled, value); }
     public bool IsManualMergeEnabled { get => _isManualMergeEnabled; set => SetProperty(ref _isManualMergeEnabled, value); }
+    public int ExportStyleIndex { get => _exportStyleIndex; set => SetProperty(ref _exportStyleIndex, value); }
+    public bool ExportExcludeActionColumns { get => _exportExcludeActionColumns; set => SetProperty(ref _exportExcludeActionColumns, value); }
+    public bool ExportUseToggleDisplayText { get => _exportUseToggleDisplayText; set => SetProperty(ref _exportUseToggleDisplayText, value); }
+    public bool ExportUseCheckBoxSymbols { get => _exportUseCheckBoxSymbols; set => SetProperty(ref _exportUseCheckBoxSymbols, value); }
+    public bool ExportIncludeImages { get => _exportIncludeImages; set => SetProperty(ref _exportIncludeImages, value); }
+    public bool ExportIncludeMerges { get => _exportIncludeMerges; set => SetProperty(ref _exportIncludeMerges, value); }
     public object? SummaryItem { get => _summaryItem; private set => SetProperty(ref _summaryItem, value); }
     public string ActionLog { get => _actionLog; set => SetProperty(ref _actionLog, value); }
 
@@ -64,6 +90,8 @@ public sealed class FeatureShowcasePageViewModel : ObservableObject, IDisposable
     public ICommand ApplyWidgetMergeCommand { get; }
     public ICommand ApplyGridMergeCommand { get; }
     public ICommand ClearMergeCommand { get; }
+    public ICommand ExportExcelCommand { get; }
+    public ICommand ImportExcelCommand { get; }
 
     public FeatureShowcasePageViewModel()
     {
@@ -78,11 +106,27 @@ public sealed class FeatureShowcasePageViewModel : ObservableObject, IDisposable
         ApplyWidgetMergeCommand = new RelayCommand<SpreadsheetVisual?>(ApplyWidgetMerge);
         ApplyGridMergeCommand = new RelayCommand<SpreadsheetVisual?>(ApplyGridMerge);
         ClearMergeCommand = new RelayCommand<SpreadsheetVisual?>(ClearMerge);
+        ExportExcelCommand = new AsyncRelayCommand<SpreadsheetVisual?>(ExportExcelAsync);
+        ImportExcelCommand = new AsyncRelayCommand<SpreadsheetVisual?>(ImportExcelAsync);
 
-        Batches.CollectionChanged += OnBatchesCollectionChanged;
+        AttachBatches(_batches);
 
         SeedInitialBatches();
         RefreshSummary();
+    }
+
+    private void AttachBatches(ObservableCollection<PaperBatchItem> collection)
+    {
+        collection.CollectionChanged += OnBatchesCollectionChanged;
+        foreach (var item in collection)
+            item.PropertyChanged += OnBatchPropertyChanged;
+    }
+
+    private void DetachBatches(ObservableCollection<PaperBatchItem> collection)
+    {
+        collection.CollectionChanged -= OnBatchesCollectionChanged;
+        foreach (var item in collection)
+            item.PropertyChanged -= OnBatchPropertyChanged;
     }
 
     private void SeedInitialBatches()
@@ -248,6 +292,59 @@ public sealed class FeatureShowcasePageViewModel : ObservableObject, IDisposable
         IsAutoMergeEnabled = false;
         sheet?.ClearConfiguredCellMerges();
         ActionLog = "[合并控制] 已清除全部代码合并与自动合并规则。";
+    }
+
+    private async Task ExportExcelAsync(SpreadsheetVisual? sheet)
+    {
+        if (sheet is null || Batches.Count == 0) return;
+        try
+        {
+            var mode = ExportStyleIndex switch
+            {
+                1 => XlsxStyleMode.MatchView,
+                2 => XlsxStyleMode.None,
+                _ => XlsxStyleMode.LightPrint
+            };
+            bool wantMerges = ExportIncludeMerges && (sheet.IsAutoMergeEnabled || sheet.IsManualMergeEnabled || sheet.Engine.IsCellMergeEnabled);
+            var options = new FileExportOptions
+            {
+                StyleMode = mode,
+                ExcludeActionColumns = ExportExcludeActionColumns,
+                UseToggleDisplayText = ExportUseToggleDisplayText,
+                UseCheckBoxSymbols = ExportUseCheckBoxSymbols,
+                IncludeImages = ExportIncludeImages,
+                CellMergeMode = wantMerges ? CellMergeExportMode.CurrentView : CellMergeExportMode.Flat
+            };
+            if (await sheet.ExportAsync(options))
+            {
+                ActionLog = $"[控件表导出] 已导出 Excel（样式={mode}，嵌入图片={ExportIncludeImages}，排除按钮列={ExportExcludeActionColumns}，开关文字={ExportUseToggleDisplayText}，合并={wantMerges}）。";
+            }
+        }
+        catch (Exception ex)
+        {
+            ActionLog = $"[导出失败] {ex.Message}";
+        }
+    }
+
+    private async Task ImportExcelAsync(SpreadsheetVisual? sheet)
+    {
+        if (sheet is null) return;
+        try
+        {
+            ActionLog = "[控件表导入] 正在打开文件选择框…";
+            if (await sheet.ImportAsync<PaperBatchItem>(imported => Batches = imported))
+            {
+                ActionLog = $"[控件表导入] 已从 Excel 成功导入 {Batches.Count:N0} 条排程（含换图替换、☑/☐、开/关、下拉、日期、进度）。";
+            }
+            else
+            {
+                ActionLog = "[控件表导入] 已取消导入。";
+            }
+        }
+        catch (Exception ex)
+        {
+            ActionLog = $"[导入失败] {ex.Message}";
+        }
     }
 
     public void Dispose()

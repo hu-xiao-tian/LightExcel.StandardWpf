@@ -182,6 +182,15 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
         finally { IsLoading = false; }
     }
 
+    private XlsxStyleMode _exportStyleMode = XlsxStyleMode.LightPrint;
+
+    /// <summary>XLSX 导出样式模式：LightPrint（浅色打印友好+条件色，默认）、MatchView（1:1 还原深/浅色页面）或 None（极速纯数据）。</summary>
+    public XlsxStyleMode ExportStyleMode
+    {
+        get => _exportStyleMode;
+        set => SetProperty(ref _exportStyleMode, value);
+    }
+
     private Task ExportViewAsync(SpreadsheetVisual? currentViewSheet, bool includeMerges)
     {
         if (currentViewSheet is null || !CanClear()) return Task.CompletedTask;
@@ -189,9 +198,12 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
         return ExportFileAsync(async token =>
         {
             await currentViewSheet.FilterWhenIdle.WaitAsync(token);
-            if (includeMerges)
-                return await currentViewSheet.ExportAsync(new FileExportOptions { CellMergeMode = CellMergeExportMode.CurrentView }, token);
-            return await currentViewSheet.ExportAsync(cancellationToken: token);
+            var options = new FileExportOptions
+            {
+                StyleMode = ExportStyleMode,
+                CellMergeMode = includeMerges ? CellMergeExportMode.CurrentView : CellMergeExportMode.Flat
+            };
+            return await currentViewSheet.ExportAsync(options, token);
         }, includeMerges ? "当前合并视图已导出。" : "当前视图已导出。");
     }
 
@@ -200,7 +212,8 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
         if (SourceOrders is not { } sourceOrders || IsLoading) return Task.CompletedTask;
 
         return ExportFileAsync(
-            token => SpreadsheetFiles.ExportAsync(OrderHeaders, sourceOrders, cancellationToken: token),
+            token => SpreadsheetFiles.ExportAsync(OrderHeaders, sourceOrders,
+                new FileExportOptions { StyleMode = ExportStyleMode }, cancellationToken: token),
             "全部源数据已导出。");
     }
 

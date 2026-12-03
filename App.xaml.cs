@@ -22,7 +22,8 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        string databasePath = Path.Combine(AppContext.BaseDirectory, "data", "corrugated.db");
+        string databasePath = FindDataFile("corrugated.db")
+            ?? Path.Combine(AppContext.BaseDirectory, "data", "corrugated.db");
 
         if (!File.Exists(databasePath))
         {
@@ -36,10 +37,10 @@ public partial class App : Application
         var repository = new OrderRepository(databasePath);
         var ordersViewModel = new OrdersPageViewModel(repository);
 
-        // ===== 页面二：复用同一套页面代码，全 100 列 × 200 行 =====
-        // 优先用 200 万行的库；没有就退回原库（前 200 行结果一致）。
-        string fullDatabasePath = Path.Combine(AppContext.BaseDirectory, "data", "corrugated-2m.db");
-        if (!File.Exists(fullDatabasePath)) fullDatabasePath = databasePath;
+        // ===== 页面二：复用同一套页面代码，全 100 列 × 200 万行 =====
+        // 优先用 200 万行的库（同时支持输出目录与源码目录 data/corrugated-2m.db）；没有就退回原库。
+        string? twoMillionDbPath = FindDataFile("corrugated-2m.db");
+        string fullDatabasePath = twoMillionDbPath ?? databasePath;
 
         var fullRepository = new OrderRepository(
             fullDatabasePath,
@@ -63,6 +64,13 @@ public partial class App : Application
             description: "复用订单页代码 · 100 列全字段 · 最多加载 200 万行 · 关闭列布局缓存",
             glyph: "☰",
             persistLayout: false));
+
+        // 列式纯内存演示页（真实 SQLite 直读 ColumnarSheetTable，零 POCO 对象）
+        var dbCandidates = new List<string>();
+        if (twoMillionDbPath is not null) dbCandidates.Add(twoMillionDbPath);
+        dbCandidates.Add(databasePath);
+        var columnarViewModel = new ColumnarMemoryPageViewModel(dbCandidates);
+        shell.AddPage(new ColumnarMemoryPage(columnarViewModel));
 
         // 新增 LRU 分页演示页（标准 MVVM：ViewModel + 极薄 View）
         var lruViewModel = new LruPagingPageViewModel();
@@ -181,5 +189,17 @@ public partial class App : Application
 
             timer.Start();
         }
+    }
+
+    private static string? FindDataFile(string fileName)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        for (int i = 0; i < 6 && dir is not null; i++)
+        {
+            string candidate = Path.Combine(dir.FullName, "data", fileName);
+            if (File.Exists(candidate)) return candidate;
+            dir = dir.Parent;
+        }
+        return null;
     }
 }

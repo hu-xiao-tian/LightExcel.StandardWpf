@@ -1,0 +1,216 @@
+using System.Diagnostics;
+using LightExcel.Models;
+using LightExcel.StandardWpf.Models;
+using Microsoft.Data.Sqlite;
+
+namespace LightExcel.StandardWpf.Services;
+
+/// <summary>
+/// 真实 SQLite 数据库 → <see cref="ColumnarSheetTable"/> 自动列式加载仓储（支持三种接入模式对照）：
+/// <list type="number">
+/// <item><b>模型模板直读</b>：<see cref="ColumnarSheetTable.Load{TSchema}"/> / <see cref="ColumnarSheetTable.CreateFromReaderSchema{TSchema}"/>（零 POCO 实例化，自动 <c>snake_case↔PascalCase</c> 与 <c>[DisplayName]</c> 映射）。</item>
+/// <item><b>无实体直读</b>：<see cref="ColumnarSheetTable.Load(System.Data.IDataReader, int, CancellationToken)"/> / <see cref="ColumnarSheetTable.CreateFromReaderSchema"/>（完全不建实体类，按 SQL 列名自动压缩）。</item>
+/// <item><b>实体集合转列式</b>：先读取 <see cref="List{T}"/>（<see cref="CorrugatedOrder"/>）做强类型业务处理，再一行 <see cref="ColumnarSheetTable.From{T}"/> 压入列式表。</item>
+/// </list>
+/// </summary>
+public sealed class ColumnarOrderRepository
+{
+    public enum ColumnarLoadMode
+    {
+        /// <summary>有实体模板直读（零 POCO 对象，自动映射属性名与类型）。</summary>
+        TypedSchemaReader,
+
+        /// <summary>无实体直读（无需实体类，直接按 SQL 列名建表与自动压缩）。</summary>
+        SchemalessReader,
+
+        /// <summary>实体集合转列式（先读成 List&lt;CorrugatedOrder&gt;，再一行 From 转列式常驻）。</summary>
+        EntityListToColumnar
+    }
+
+    private const string TableName = "corrugated_order";
+
+    public sealed record DbInfo(string Path, string FileName, double SizeMb, long TotalRows, long MinRowId, long MaxRowId)
+    {
+        public bool IsContiguousRowId => TotalRows > 0 && (MaxRowId - MinRowId + 1) == TotalRows;
+    }
+
+    public sealed record LoadResult(
+        ColumnarSheetTable Table,
+        int RowsLoaded,
+        int ColumnCount,
+        long ElapsedMs,
+        int WorkerCount,
+        long DatabaseTotalRows,
+        ColumnarLoadMode Mode);
+
+    public static DbInfo InspectDatabase(string databasePath)
+    {
+        var fi = new System.IO.FileInfo(databasePath);
+        if (!fi.Exists) throw new System.IO.FileNotFoundException("找不到 SQLite 数据库文件。", databasePath);
+
+        using var conn = new SqliteConnection(BuildReadOnlyConnectionString(databasePath));
+        conn.Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"SELECT COUNT(*), COALESCE(MIN(rowid), 0), COALESCE(MAX(rowid), 0) FROM \"{TableName}\"";
+        using var reader = cmd.ExecuteReader();
+        reader.Read();
+        return new DbInfo(databasePath, fi.Name, fi.Length / (1024.0 * 1024.0), reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2));
+    }
+
+    public static Task<LoadResult> LoadColumnarAsync(
+        string databasePath,
+        int columnCount,
+        int maxRows,
+        ColumnarLoadMode mode = ColumnarLoadMode.TypedSchemaReader,
+        IProgress<(int Loaded, int Total)>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (columnCount < 1 || columnCount > CorrugatedOrder.ColumnCount)
+            throw new ArgumentOutOfRangeException(nameof(columnCount));
+        if (maxRows < 1)
+            throw new ArgumentOutOfRangeException(nameof(maxRows));
+
+        return Task.Run(() => LoadColumnarCore(databasePath, columnCount, maxRows, mode, progress, cancellationToken), cancellationToken);
+    }
+
+    private static LoadResult LoadColumnarCore(
+        string databasePath,
+        int columnCount,
+        int maxRows,
+        ColumnarLoadMode mode,
+        IProgress<(int Loaded, int Total)>? progress,
+        CancellationToken token)
+    {
+        var sw = Stopwatch.StartNew();
+        var info = InspectDatabase(databasePath);
+        int targetRows = (int)Math.Min(info.TotalRows, maxRows);
+
+        // 模式 3：有实体集合（List<CorrugatedOrder>）先查出实体，再一行 From 转列式压缩表
+        if (mode == ColumnarLoadMode.EntityListToColumnar)
+        {
+            var repo = new OrderRepository(databasePath, columnCount, targetRows);
+            List<CorrugatedOrder> orders = repo.LoadAllAsync(token).GetAwaiter().GetResult();
+
+            // 有实体类时，也可以直接在这里用熟悉的强类型对象做业务处理，例如：
+            // foreach (var o in orders) { if (o.Flute == "BC") o.Flute = "特强BC"; }
+
+            // 一行将 List<CorrugatedOrder> 压入自适应零 GC 列式表（orders 离开作用域即释放）
+            ColumnarSheetTable fromListTable = ColumnarSheetTable.From(orders);
+            progress?.Report((fromListTable.RowCount, targetRows));
+            sw.Stop();
+            return new LoadResult(fromListTable, fromListTable.RowCount, fromListTable.ColumnCount, sw.ElapsedMilliseconds, 1, info.TotalRows, mode);
+        }
+
+        string cs = BuildReadOnlyConnectionString(databasePath);
+
+        // 从表结构动态获取前 N 列（零硬编码列名！）
+        string selectList;
+        using (var metaConn = new SqliteConnection(cs))
+        {
+            metaConn.Open();
+            var cols = new List<string>(columnCount);
+            using var pragma = metaConn.CreateCommand();
+            pragma.CommandText = $"PRAGMA table_info(\"{TableName}\")";
+            using var pr = pragma.ExecuteReader();
+            while (pr.Read() && cols.Count < columnCount)
+                cols.Add("\"" + pr.GetString(1).Replace("\"", "\"\"") + "\"");
+            selectList = string.Join(", ", cols);
+        }
+
+        int workers = info.IsContiguousRowId && targetRows >= 100_000
+            ? Math.Clamp(Environment.ProcessorCount, 2, 8)
+            : 1;
+
+        bool useTypedSchema = mode == ColumnarLoadMode.TypedSchemaReader;
+        ColumnarSheetTable table;
+        if (workers == 1 || targetRows == 0)
+        {
+            using var conn = OpenOptimizedReadOnlyConnection(cs);
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = $"SELECT {selectList} FROM \"{TableName}\" ORDER BY rowid LIMIT {targetRows}";
+            using var reader = cmd.ExecuteReader();
+
+            // 模式 1（有实体模板）：Load<CorrugatedOrder>(reader) — 零对象实例化，自动映射 PascalCase 与 [DisplayName]
+            // 模式 2（无实体直读）：Load(reader)                  — 完全无需实体类，直接按 SQL 列名建表
+            table = useTypedSchema
+                ? ColumnarSheetTable.Load<CorrugatedOrder>(reader, targetRows, token)
+                : ColumnarSheetTable.Load(reader, targetRows, token);
+            targetRows = table.RowCount;
+        }
+        else
+        {
+            // 多连接并行模式：先用 0 行 schemaReader 一行建表，再多路并行调用 ReadRowFromReader
+            using (var schemaConn = OpenOptimizedReadOnlyConnection(cs))
+            using (var schemaCmd = schemaConn.CreateCommand())
+            {
+                schemaCmd.CommandText = $"SELECT {selectList} FROM \"{TableName}\" LIMIT 0";
+                using var schemaReader = schemaCmd.ExecuteReader();
+                table = useTypedSchema
+                    ? ColumnarSheetTable.CreateFromReaderSchema<CorrugatedOrder>(schemaReader, targetRows)
+                    : ColumnarSheetTable.CreateFromReaderSchema(schemaReader, targetRows);
+            }
+
+            table.ResizeRows(targetRows);
+            int chunkSize = (targetRows + workers - 1) / workers;
+            int loadedCounter = 0;
+
+            Parallel.For(0, workers, new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = token }, w =>
+            {
+                int startRow = w * chunkSize;
+                if (startRow >= targetRows) return;
+                int count = Math.Min(chunkSize, targetRows - startRow);
+                long loRowId = info.MinRowId + startRow;
+                long hiRowId = loRowId + count - 1;
+
+                using var conn = OpenOptimizedReadOnlyConnection(cs);
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = $"SELECT {selectList} FROM \"{TableName}\" WHERE rowid >= {loRowId} AND rowid <= {hiRowId} ORDER BY rowid";
+                using var reader = cmd.ExecuteReader();
+
+                int local = 0;
+                int sinceReport = 0;
+                const int reportBatch = 25_000;
+                while (local < count && reader.Read())
+                {
+                    table.ReadRowFromReader(startRow + local, reader);
+                    local++;
+                    if (++sinceReport >= reportBatch)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        int total = Interlocked.Add(ref loadedCounter, sinceReport);
+                        sinceReport = 0;
+                        progress?.Report((total, targetRows));
+                    }
+                }
+
+                if (sinceReport > 0)
+                {
+                    int total = Interlocked.Add(ref loadedCounter, sinceReport);
+                    progress?.Report((total, targetRows));
+                }
+            });
+        }
+
+        progress?.Report((targetRows, targetRows));
+        sw.Stop();
+        return new LoadResult(table, targetRows, table.ColumnCount, sw.ElapsedMilliseconds, workers, info.TotalRows, mode);
+    }
+
+    private static string BuildReadOnlyConnectionString(string databasePath) =>
+        new SqliteConnectionStringBuilder
+        {
+            DataSource = databasePath,
+            Mode = SqliteOpenMode.ReadOnly,
+            Cache = SqliteCacheMode.Private
+        }.ToString();
+
+    private static SqliteConnection OpenOptimizedReadOnlyConnection(string connectionString)
+    {
+        var conn = new SqliteConnection(connectionString);
+        conn.Open();
+        using var pragma = conn.CreateCommand();
+        pragma.CommandText = "PRAGMA mmap_size = 2147483648; PRAGMA temp_store = MEMORY;";
+        pragma.ExecuteNonQuery();
+        return conn;
+    }
+}

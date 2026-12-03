@@ -25,7 +25,20 @@
                 <Button Content="代码合并·米数求和" Command="{Binding ApplyComputedMergeCommand}" CommandParameter="{Binding ElementName=ShowcaseSheet}" Padding="10,4" Margin="0,0,8,4" />
                 <Button Content="控件列分组合并" Command="{Binding ApplyWidgetMergeCommand}" CommandParameter="{Binding ElementName=ShowcaseSheet}" Padding="10,4" Margin="0,0,8,4" />
                 <Button Content="二维 Grid 合并" Command="{Binding ApplyGridMergeCommand}" CommandParameter="{Binding ElementName=ShowcaseSheet}" Padding="10,4" Margin="0,0,8,4" />
-                <Button Content="清除合并" Command="{Binding ClearMergeCommand}" CommandParameter="{Binding ElementName=ShowcaseSheet}" Padding="10,4" Margin="0,0,8,4" />
+                <Button Content="清除合并" Command="{Binding ClearMergeCommand}" CommandParameter="{Binding ElementName=ShowcaseSheet}" Padding="10,4" Margin="0,0,12,4" />
+                <Button Style="{DynamicResource LightExcel.PrimaryButtonStyle}" Content="导出 Excel" Command="{Binding ExportExcelCommand}" CommandParameter="{Binding ElementName=ShowcaseSheet}" Padding="10,4" Margin="0,0,8,4" />
+                <Button Content="导入 Excel" Command="{Binding ImportExcelCommand}" CommandParameter="{Binding ElementName=ShowcaseSheet}" ToolTip="将 Excel 修改后的文件导回表格（自动识别 ☑/☐、开/关、下拉、日期、进度，并自动兼容已排除的按钮/模板列）。" Padding="10,4" Margin="0,0,8,4" />
+                <ComboBox Width="112" SelectedIndex="{Binding ExportStyleIndex, Mode=TwoWay}" VerticalAlignment="Center" Margin="0,0,8,4"
+                          ToolTip="导出样式模式：浅色打印(默认) / 1:1 还原深浅色页面 / 极速纯数据">
+                    <ComboBoxItem Content="浅色打印(默认)" />
+                    <ComboBoxItem Content="1:1 还原页面" />
+                    <ComboBoxItem Content="极速纯数据" />
+                </ComboBox>
+                <CheckBox Style="{DynamicResource LightExcel.CheckBoxStyle}" Content="嵌图" IsChecked="{Binding ExportIncludeImages, Mode=TwoWay}" ToolTip="将图片列真实嵌入 Excel 单元格（按哈希去重）。" VerticalAlignment="Center" Margin="0,0,8,4" />
+                <CheckBox Style="{DynamicResource LightExcel.CheckBoxStyle}" Content="排除按钮列" IsChecked="{Binding ExportExcludeActionColumns, Mode=TwoWay}" ToolTip="默认排除按钮列与无绑定纯操作模板列。" VerticalAlignment="Center" Margin="0,0,8,4" />
+                <CheckBox Style="{DynamicResource LightExcel.CheckBoxStyle}" Content="开关文字" IsChecked="{Binding ExportUseToggleDisplayText, Mode=TwoWay}" ToolTip="开启时按 OnText/OffText 导出带状态着色“● 开 / ○ 关”，关闭时导出纯布尔值 TRUE/FALSE。" VerticalAlignment="Center" Margin="0,0,8,4" />
+                <CheckBox Style="{DynamicResource LightExcel.CheckBoxStyle}" Content="勾选符号" IsChecked="{Binding ExportUseCheckBoxSymbols, Mode=TwoWay}" ToolTip="开启时勾选框导出强调色 ☑ / ☐，关闭时导出纯布尔值 TRUE/FALSE。" VerticalAlignment="Center" Margin="0,0,8,4" />
+                <CheckBox Style="{DynamicResource LightExcel.CheckBoxStyle}" Content="导出合并" IsChecked="{Binding ExportIncludeMerges, Mode=TwoWay}" ToolTip="默认关闭（平铺全数据）；勾选且表已启用合并时同步导出合并单元格。" VerticalAlignment="Center" Margin="0,0,0,4" />
             </WrapPanel>
         </StackPanel>
 
@@ -82,6 +95,7 @@
                     <sheet:SheetToggleSwitchColumn Width="90*" Header="启用" Binding="{Binding IsEnabled}" OnText="开" OffText="关" AccentColor="#22C55E" MergePolicy="Always" />
                     <sheet:SheetProgressBarColumn Width="120*" Header="完工进度" Binding="{Binding Progress}" AccentColor="#38BDF8" />
                     <sheet:SheetImageColumn Width="82*" Header="缩略图"
+                        Binding="{Binding Thumbnail}"
                         Source="/Views/Pages/11ee2549-68e6-4e41-bd10-fbe8a1e422e7.png"
                         CornerRadius="4" Stretch="Uniform" />
                     <sheet:SheetButtonColumn Width="78*" Header="快捷按钮" Content="加急"
