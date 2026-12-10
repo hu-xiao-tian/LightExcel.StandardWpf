@@ -1,132 +1,123 @@
 using System.Windows;
 using LightExcel.Models;
-using LightExcel.Controls;
 using LightExcel.StandardWpf.Models;
 
 namespace LightExcel.StandardWpf.ViewModels;
 
 /// <summary>
-/// 100 列全字段表头（按数据库字段顺序，分 9 个业务分组）。
-/// 与 OrdersPageViewModel 里的 20 列精简版是同一套 SheetHeader 写法的放大版。
+/// 100 列全字段统一列定义（按数据库字段顺序，分 9 个业务分组）。
+/// 使用 v3.1.96 统一 Columns（SheetColumnCollection + new SheetColumn + AddGroup）构建。
 /// </summary>
 public static class FullOrderHeaders
 {
-    public static IReadOnlyList<SheetHeader> Create() =>
-    [
-        SheetHeader.Group("订单概览",
-                SheetHeader.Column(nameof(CorrugatedOrder.OrderNo), "订单号", c => { c.Width = 152; c.MinWidth = 148; c.IsReadOnly = true; c.HorizontalContentAlignment = HorizontalAlignment.Center; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.OrderDate), "订单日期", c => {
-                    
-                    
-                    c.Width = 112; c.MinWidth = 108; 
-                    c.StringFormat = "{0:yyyy-MM-dd}"; 
-                    c.HorizontalContentAlignment = HorizontalAlignment.Center;
-                  c.MergePolicy = SheetMergePolicy.Always;}),
-                SheetHeader.Column(nameof(CorrugatedOrder.CustCode), "客户编码", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.CustName), "客户名称", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.Industry), "客户行业", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.DeliveryDate), "交货日期", c => { c.Width = 112; c.MinWidth = 108; c.StringFormat = "{0:yyyy-MM-dd}"; c.HorizontalContentAlignment = HorizontalAlignment.Center; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.OrderStatus), "订单状态", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.Salesman), "业务员", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.Plant), "生产厂区", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.Priority), "优先级", c => c.MinWidth = 104)),
-        SheetHeader.Group("产品规格",
-                SheetHeader.Column(nameof(CorrugatedOrder.Product), "产品名称", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.BoxType), "箱型代码", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.Layers), "瓦楞层数", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Flute), "楞型", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.BoxL), "箱长(mm)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.BoxW), "箱宽(mm)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.BoxH), "箱高(mm)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.BoardThickness), "纸板厚度(mm)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.DevelopL), "展开长(mm)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.DevelopW), "展开宽(mm)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Area), "面积(m²)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Volume), "容积(L)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Flap), "摇盖长度(mm)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.SlotDepth), "开槽深度(mm)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.GlueTab), "接舌宽度(mm)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.DieNo), "模切版号", c => c.MinWidth = 104)),
-        SheetHeader.Group("印刷工艺",
-                SheetHeader.Column(nameof(CorrugatedOrder.PrintMethod), "印刷方式", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.PrintColors), "印刷色数", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.PlateCount), "印版数量", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Surface), "表面处理", c => c.MinWidth = 104)),
-        SheetHeader.Group("原纸配比",
-                SheetHeader.Column(nameof(CorrugatedOrder.FacePaper), "面纸材质", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.FaceGsm), "面纸克重(g/m²)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.LinerPaper), "里纸材质", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.LinerGsm), "里纸克重(g/m²)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Medium1Paper), "芯纸1材质", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.Medium1Gsm), "芯纸1克重(g/m²)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Medium2Paper), "芯纸2材质", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.Medium2Gsm), "芯纸2克重(g/m²)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Medium3Paper), "芯纸3材质", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.Medium3Gsm), "芯纸3克重(g/m²)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.SeparatorPaper), "中隔纸材质", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.SeparatorGsm), "中隔纸克重(g/m²)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.TotalGsm), "原纸总克重(g/m²)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.PaperPrice), "原纸单价(元/吨)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.PaperCost), "原纸成本(元)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; })),
-        SheetHeader.Group("材料成本",
-                SheetHeader.Column(nameof(CorrugatedOrder.StarchKg), "淀粉胶用量(kg)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.StarchCost), "胶水成本(元)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.TrimRate), "边角料率(%)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.WastePaper), "废纸回收(kg)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.MaterialCost), "材料成本(元)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; })),
-        SheetHeader.Group("物理检测",
-                SheetHeader.Column(nameof(CorrugatedOrder.BurstStrength), "耐破强度(kPa)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Ect), "边压强度(N/m)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Bct), "抗压强度(N)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Puncture), "戳穿强度(J)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Moisture), "含水率(%)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Sizing), "施胶度(mm)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.BondStrength), "粘合强度(N/m)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.BoardGsm), "纸板定量(g/m²)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.ThicknessTol), "厚度公差(mm)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Warp), "翘曲度(mm)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.TestDate), "检测日期", c => { c.Width = 112; c.MinWidth = 108; c.StringFormat = "{0:yyyy-MM-dd}"; c.HorizontalContentAlignment = HorizontalAlignment.Center; })),
-        SheetHeader.Group("品质判定",
-                SheetHeader.Column(nameof(CorrugatedOrder.Inspector), "检测员", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.Verdict), "检测结论", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.Standard), "执行标准", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.Grade), "质量等级", c => c.MinWidth = 104)),
-        SheetHeader.Group("生产执行",
-                SheetHeader.Column(nameof(CorrugatedOrder.WorkOrder), "生产工单号", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.Line), "生产线", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.Shift), "班次", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.ProdDate), "生产日期", c => { c.Width = 112; c.MinWidth = 108; c.StringFormat = "{0:yyyy-MM-dd}"; c.HorizontalContentAlignment = HorizontalAlignment.Center; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.PlanQty), "计划数量(片)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.ActualQty), "实际产量(片)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.LossQty), "损耗数量(片)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.YieldRate), "成品率(%)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.WorkHours), "生产工时(h)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.SetupMin), "换版时间(min)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.RunSpeed), "运行速度(m/min)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.StopCount), "停机次数", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.StopMin), "停机时长(min)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.EnergyKwh), "能耗(kWh)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.EnergyUnit), "单位能耗(kWh/千片)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; })),
-        SheetHeader.Group("商务核算",
-                SheetHeader.Column(nameof(CorrugatedOrder.UnitPrice), "单价(元/片)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Amount), "订单金额(元)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.LaborCost), "人工成本(元)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.EnergyCost), "能耗成本(元)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Depreciation), "折旧成本(元)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Overhead), "制造费用(元)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Freight), "运输成本(元)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.TotalCost), "总成本(元)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.GrossProfit), "毛利(元)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.GrossMargin), "毛利率(%)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Payment), "付款方式", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.CreditDays), "账期(天)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Invoice), "发票类型", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.Discount), "折扣率(%)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.PriceTax), "含税单价(元)", c => { c.MinWidth = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; c.StringFormat = "{0:0.##}"; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Packing), "包装方式", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.PerPallet), "每托数量(片)", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Pallets), "托盘数", c => { c.MinWidth = 96; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Transport), "运输方式", c => c.MinWidth = 104),
-                SheetHeader.Column(nameof(CorrugatedOrder.Region), "送货区域", c => c.MinWidth = 104))
-    ];
+    public static SheetColumnCollection Create() => new SheetColumnCollection()
+        .AddGroup("订单概览", g => g
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.OrderNo), Header = "订单号", Width = 152, MinWidth = 148, IsReadOnly = true, IsRowKey = true, HorizontalContentAlignment = HorizontalAlignment.Center })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.OrderDate), Header = "订单日期", Width = 112, MinWidth = 108, StringFormat = "{0:yyyy-MM-dd}", HorizontalContentAlignment = HorizontalAlignment.Center, MergePolicy = SheetMergePolicy.SameValue })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.CustCode), Header = "客户编码", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.CustName), Header = "客户名称", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Industry), Header = "客户行业", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.DeliveryDate), Header = "交货日期", Width = 112, MinWidth = 108, StringFormat = "{0:yyyy-MM-dd}", HorizontalContentAlignment = HorizontalAlignment.Center })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.OrderStatus), Header = "订单状态", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Salesman), Header = "业务员", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Plant), Header = "生产厂区", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Priority), Header = "优先级", MinWidth = 104 }))
+        .AddGroup("产品规格", g => g
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Product), Header = "产品名称", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.BoxType), Header = "箱型代码", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Layers), Header = "瓦楞层数", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Flute), Header = "楞型", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.BoxL), Header = "箱长(mm)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.BoxW), Header = "箱宽(mm)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.BoxH), Header = "箱高(mm)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.BoardThickness), Header = "纸板厚度(mm)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.DevelopL), Header = "展开长(mm)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.DevelopW), Header = "展开宽(mm)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Area), Header = "面积(m²)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Volume), Header = "容积(L)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Flap), Header = "摇盖长度(mm)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.SlotDepth), Header = "开槽深度(mm)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.GlueTab), Header = "接舌宽度(mm)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.DieNo), Header = "模切版号", MinWidth = 104 }))
+        .AddGroup("印刷工艺", g => g
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.PrintMethod), Header = "印刷方式", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.PrintColors), Header = "印刷色数", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.PlateCount), Header = "印版数量", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Surface), Header = "表面处理", MinWidth = 104 }))
+        .AddGroup("原纸配比", g => g
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.FacePaper), Header = "面纸材质", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.FaceGsm), Header = "面纸克重(g/m²)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.LinerPaper), Header = "里纸材质", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.LinerGsm), Header = "里纸克重(g/m²)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Medium1Paper), Header = "芯纸1材质", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Medium1Gsm), Header = "芯纸1克重(g/m²)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Medium2Paper), Header = "芯纸2材质", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Medium2Gsm), Header = "芯纸2克重(g/m²)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Medium3Paper), Header = "芯纸3材质", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Medium3Gsm), Header = "芯纸3克重(g/m²)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.SeparatorPaper), Header = "中隔纸材质", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.SeparatorGsm), Header = "中隔纸克重(g/m²)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.TotalGsm), Header = "原纸总克重(g/m²)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.PaperPrice), Header = "原纸单价(元/吨)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.PaperCost), Header = "原纸成本(元)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" }))
+        .AddGroup("材料成本", g => g
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.StarchKg), Header = "淀粉胶用量(kg)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.StarchCost), Header = "胶水成本(元)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.TrimRate), Header = "边角料率(%)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.WastePaper), Header = "废纸回收(kg)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.MaterialCost), Header = "材料成本(元)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" }))
+        .AddGroup("物理检测", g => g
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.BurstStrength), Header = "耐破强度(kPa)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Ect), Header = "边压强度(N/m)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Bct), Header = "抗压强度(N)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Puncture), Header = "戳穿强度(J)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Moisture), Header = "含水率(%)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Sizing), Header = "施胶度(mm)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.BondStrength), Header = "粘合强度(N/m)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.BoardGsm), Header = "纸板定量(g/m²)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.ThicknessTol), Header = "厚度公差(mm)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Warp), Header = "翘曲度(mm)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.TestDate), Header = "检测日期", Width = 112, MinWidth = 108, StringFormat = "{0:yyyy-MM-dd}", HorizontalContentAlignment = HorizontalAlignment.Center }))
+        .AddGroup("品质判定", g => g
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Inspector), Header = "检测员", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Verdict), Header = "检测结论", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Standard), Header = "执行标准", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Grade), Header = "质量等级", MinWidth = 104 }))
+        .AddGroup("生产执行", g => g
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.WorkOrder), Header = "生产工单号", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Line), Header = "生产线", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Shift), Header = "班次", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.ProdDate), Header = "生产日期", Width = 112, MinWidth = 108, StringFormat = "{0:yyyy-MM-dd}", HorizontalContentAlignment = HorizontalAlignment.Center })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.PlanQty), Header = "计划数量(片)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.ActualQty), Header = "实际产量(片)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.LossQty), Header = "损耗数量(片)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.YieldRate), Header = "成品率(%)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.WorkHours), Header = "生产工时(h)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.SetupMin), Header = "换版时间(min)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.RunSpeed), Header = "运行速度(m/min)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.StopCount), Header = "停机次数", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.StopMin), Header = "停机时长(min)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.EnergyKwh), Header = "能耗(kWh)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.EnergyUnit), Header = "单位能耗(kWh/千片)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" }))
+        .AddGroup("商务核算", g => g
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.UnitPrice), Header = "单价(元/片)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Amount), Header = "订单金额(元)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.LaborCost), Header = "人工成本(元)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.EnergyCost), Header = "能耗成本(元)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Depreciation), Header = "折旧成本(元)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Overhead), Header = "制造费用(元)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Freight), Header = "运输成本(元)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.TotalCost), Header = "总成本(元)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.GrossProfit), Header = "毛利(元)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.GrossMargin), Header = "毛利率(%)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Payment), Header = "付款方式", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.CreditDays), Header = "账期(天)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Invoice), Header = "发票类型", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Discount), Header = "折扣率(%)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.PriceTax), Header = "含税单价(元)", MinWidth = 104, HorizontalContentAlignment = HorizontalAlignment.Right, StringFormat = "{0:0.##}" })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Packing), Header = "包装方式", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.PerPallet), Header = "每托数量(片)", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Pallets), Header = "托盘数", MinWidth = 96, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Transport), Header = "运输方式", MinWidth = 104 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Region), Header = "送货区域", MinWidth = 104 }));
 }

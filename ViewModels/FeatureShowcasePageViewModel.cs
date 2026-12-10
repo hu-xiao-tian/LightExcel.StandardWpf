@@ -305,7 +305,7 @@ public sealed class FeatureShowcasePageViewModel : ObservableObject, IDisposable
                 2 => XlsxStyleMode.None,
                 _ => XlsxStyleMode.LightPrint
             };
-            bool wantMerges = ExportIncludeMerges && (sheet.IsAutoMergeEnabled || sheet.IsManualMergeEnabled || sheet.Engine.IsCellMergeEnabled);
+            bool wantMerges = ExportIncludeMerges && (sheet.IsAutoMergeEnabled || sheet.CanUserMergeCells);
             var options = new FileExportOptions
             {
                 StyleMode = mode,

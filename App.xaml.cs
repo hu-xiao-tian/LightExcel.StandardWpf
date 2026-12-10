@@ -22,6 +22,8 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // v3.1.87+：启动时后台静默预加载本地布局 JSON 到进程级内存缓存，页面打开首帧零延迟恢复
+        LightExcel.Controls.SpreadsheetVisual.PreloadTableSettings();
         string databasePath = FindDataFile("corrugated.db")
             ?? Path.Combine(AppContext.BaseDirectory, "data", "corrugated.db");
 

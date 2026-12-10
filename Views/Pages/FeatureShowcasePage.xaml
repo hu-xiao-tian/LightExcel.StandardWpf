@@ -45,7 +45,8 @@
         <!-- 底部交互反馈栏（纯 Binding） -->
         <Border DockPanel.Dock="Bottom" Margin="0,10,0,0" Padding="12,8" CornerRadius="8"
                 Background="#10FFFFFF" BorderBrush="{DynamicResource LightExcel.Border}" BorderThickness="1">
-            <TextBlock Foreground="{DynamicResource LightExcel.Text}" TextWrapping="Wrap" Text="{Binding ActionLog}" />
+
+
         </Border>
 
         <!-- 星号列宽 + 全套零开销格内控件 + 合并演示表（零后台事件） -->
@@ -61,9 +62,8 @@
                                      CanUserCopyPaste="{Binding CanUserCopyPaste}"
                                      ShowRowNumbers="{Binding ShowRowNumbers}"
                                      IsAutoMergeEnabled="{Binding IsAutoMergeEnabled}"
-                                     IsManualMergeEnabled="{Binding IsManualMergeEnabled}"
-                                     CanUserMergeCells="True"
-                                     MergeKeyPath="Serial"
+                                     CanUserMergeCells="{Binding IsManualMergeEnabled}"
+                                     CanUserOpenTableSettings="True"
                                      CornerRadius="9"
                                      RowHeight="34"
                                      ColumnHeaderHeight="36">
@@ -71,28 +71,28 @@
                     <ContextMenu>
                         <MenuItem Header="预览排程卡"
                                   Command="{Binding PreviewRowCommand}"
-                                  CommandParameter="{Binding PlacementTarget.RightClickedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                  CommandParameter="{sheet:SelectedRow}" />
                         <MenuItem Header="快速补米 +100m"
                                   Command="{Binding AddMetersCommand}"
-                                  CommandParameter="{Binding PlacementTarget.RightClickedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                  CommandParameter="{sheet:SelectedRow}" />
                         <Separator />
                         <MenuItem Header="删除此行"
                                   Command="{Binding DeleteRowCommand}"
-                                  CommandParameter="{Binding PlacementTarget.RightClickedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                  CommandParameter="{sheet:SelectedRow}" />
                     </ContextMenu>
                 </sheet:SpreadsheetVisual.RowContextMenu>
 
                 <sheet:SpreadsheetVisual.Columns>
-                    <sheet:SheetTextColumn Width="60*" Header="序号" Binding="{Binding Serial}" IsReadOnly="True" HorizontalContentAlignment="Center" />
-                    <sheet:SheetTextColumn Width="78*" Header="类别" Binding="{Binding FluteCode}" MergePolicy="Always" HorizontalContentAlignment="Center" />
+                    <sheet:SheetTextColumn Width="60*" Header="序号" Binding="{Binding Serial}" IsRowKey="True" IsReadOnly="True" HorizontalContentAlignment="Center" />
+                    <sheet:SheetTextColumn Width="78*" Header="类别" Binding="{Binding FluteCode}" MergePolicy="SameValue" HorizontalContentAlignment="Center" />
                     <sheet:SheetTextColumn Width="135*" Header="纸质" Binding="{Binding PaperCode}" />
-                    <sheet:SheetTextColumn Width="105*" Header="纸宽(mm)" Binding="{Binding WidthMm}" MergePolicy="Always" HorizontalContentAlignment="Right" />
+                    <sheet:SheetTextColumn Width="105*" Header="纸宽(mm)" Binding="{Binding WidthMm}" MergePolicy="SameValue" HorizontalContentAlignment="Right" />
                     <sheet:SheetTextColumn Width="105*" Header="米数(m)" Binding="{Binding Meters}" HorizontalContentAlignment="Right" />
 
-                    <sheet:SheetComboBoxColumn Width="105*" Header="班次" SelectedItemBinding="{Binding Shift}" ItemsSource="{Binding ShiftOptions}" MergePolicy="Always" />
-                    <sheet:SheetDatePickerColumn Width="125*" Header="排产日期" Binding="{Binding PlanDate}" VerticalContentAlignment="Center" HeaderVerticalContentAlignment="Center" MergePolicy="Always" />
-                    <sheet:SheetCheckBoxColumn Width="72*" Header="审核" Binding="{Binding IsApproved}" AccentColor="#38BDF8" MergePolicy="Always" />
-                    <sheet:SheetToggleSwitchColumn Width="90*" Header="启用" Binding="{Binding IsEnabled}" OnText="开" OffText="关" AccentColor="#22C55E" MergePolicy="Always" />
+                    <sheet:SheetComboBoxColumn Width="105*" Header="班次" SelectedItemBinding="{Binding Shift}" ItemsSource="{Binding ShiftOptions}" MergePolicy="SameValue" />
+                    <sheet:SheetDatePickerColumn Width="125*" Header="排产日期" Binding="{Binding PlanDate}" VerticalContentAlignment="Center" HeaderVerticalContentAlignment="Center" MergePolicy="SameValue" />
+                    <sheet:SheetCheckBoxColumn Width="72*" Header="审核" Binding="{Binding IsApproved}" AccentColor="#38BDF8" MergePolicy="SameValue" />
+                    <sheet:SheetToggleSwitchColumn Width="90*" Header="启用" Binding="{Binding IsEnabled}" OnText="开" OffText="关" AccentColor="#22C55E" MergePolicy="SameValue" />
                     <sheet:SheetProgressBarColumn Width="120*" Header="完工进度" Binding="{Binding Progress}" AccentColor="#38BDF8" />
                     <sheet:SheetImageColumn Width="82*" Header="缩略图"
                         Binding="{Binding Thumbnail}"
@@ -118,6 +118,8 @@
                     </sheet:SheetTemplateColumn>
                 </sheet:SpreadsheetVisual.Columns>
             </sheet:SpreadsheetVisual>
+
+
         </Border>
     </DockPanel>
 </UserControl>

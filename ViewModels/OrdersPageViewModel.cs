@@ -25,65 +25,45 @@ namespace LightExcel.StandardWpf.ViewModels;
 /// </summary>
 public sealed class OrdersPageViewModel : ObservableObject, IDisposable
 {
-    // 表格在后台调用此方法，rows 是当前筛选结果的全部订单。
-    public async Task<OrderSummary?> OnOrdersViewChanged(
-        IAsyncEnumerable<CorrugatedOrder> rows, CancellationToken token)
+    /// <summary>
+    /// v3.1.98+ 强类型零装箱汇总计算器：绑定到 XAML 的 SummaryCalculator="{Binding OrdersSummary}"，
+    /// 具备完整 XAML/C# 智能提示、F12 跳转与零装箱后台聚合，筛选/排序/编辑后自动刷新底部汇总行。
+    /// </summary>
+    public SheetSummaryCalculator OrdersSummary { get; } =
+        SheetSummaryCalculator.Create(CalculateOrdersSummary);
+
+    private static OrderSummary? CalculateOrdersSummary(SheetViewContext view, CancellationToken token)
     {
-        int count = 0;
-        long layers = 0;
-        long boxLength = 0;
-        long boxWidth = 0;
-        long boxHeight = 0;
-        long developLength = 0;
-        long developWidth = 0;
-        double thickness = 0;
-        int completed = 0;
-        int urgent = 0;
-        DateTime? firstOrderDate = null;
-        DateTime? lastDeliveryDate = null;
-
-        // 一次遍历同时计算多列，修改业务公式从这里开始。
-        await foreach (var row in rows.WithCancellation(token))
-        {
-            count++;
-            layers += row.Layers;
-            boxLength += row.BoxL;
-            boxWidth += row.BoxW;
-            boxHeight += row.BoxH;
-            thickness += row.BoardThickness;
-            developLength += row.DevelopL;
-            developWidth += row.DevelopW;
-
-            if (row.OrderStatus == "已完成")
-                completed++;
-            if (row.Priority == "加急")
-                urgent++;
-
-            if (row.OrderDate != default &&
-                (firstOrderDate is null || row.OrderDate < firstOrderDate))
-                firstOrderDate = row.OrderDate;
-            if (row.DeliveryDate != default &&
-                (lastDeliveryDate is null || row.DeliveryDate > lastDeliveryDate))
-                lastDeliveryDate = row.DeliveryDate;
-        }
-
+        int count = view.RowCount;
         if (count == 0) return null;
+
+        double? avgLayers    = view.Average(nameof(CorrugatedOrder.Layers), token);
+        double? avgBoxL      = view.Average(nameof(CorrugatedOrder.BoxL), token);
+        double? avgBoxW      = view.Average(nameof(CorrugatedOrder.BoxW), token);
+        double? avgBoxH      = view.Average(nameof(CorrugatedOrder.BoxH), token);
+        double? avgThickness = view.Average(nameof(CorrugatedOrder.BoardThickness), token);
+        long developLength  = view.SumInt64(nameof(CorrugatedOrder.DevelopL), token);
+        long developWidth   = view.SumInt64(nameof(CorrugatedOrder.DevelopW), token);
+        int completed       = view.CountWhere(nameof(CorrugatedOrder.OrderStatus), "已完成", token);
+        int urgent          = view.CountWhere(nameof(CorrugatedOrder.Priority), "加急", token);
+        DateTime? firstDate = view.MinDateTime(nameof(CorrugatedOrder.OrderDate), token);
+        DateTime? lastDate  = view.MaxDateTime(nameof(CorrugatedOrder.DeliveryDate), token);
 
         // 赋给哪个字段，结果就显示在哪一列下面。
         return new OrderSummary
         {
-            OrderNo = "000000000000000000000",
-            OrderDate = firstOrderDate is { } first ? $"最早 {first:yyyy-MM-dd}" : null,
-            DeliveryDate = lastDeliveryDate is { } last ? $"最晚 {last:yyyy-MM-dd}" : null,
-            OrderStatus = $"已完成 {completed:N0} 条",
-            Priority = $"加急 {urgent:N0} 条",
-            Layers = $"平均 {(double)layers / count:N2}",
-            BoxL = $"平均 {(double)boxLength / count:N2}",
-            BoxW = $"平均 {(double)boxWidth / count:N2}",
-            BoxH = $"平均 {(double)boxHeight / count:N2}",
-            BoardThickness = $"平均 {thickness / count:N2}",
-            DevelopL = $"合计 {developLength:N0}",
-            DevelopW = $"合计 {developWidth:N0}"
+            OrderNo        = $"共 {count:N0} 单",
+            OrderDate      = firstDate is { } first && first != default ? $"最早 {first:yyyy-MM-dd}" : null,
+            DeliveryDate   = lastDate is { } last && last != default ? $"最晚 {last:yyyy-MM-dd}" : null,
+            OrderStatus    = $"已完成 {completed:N0} 条",
+            Priority       = $"加急 {urgent:N0} 条",
+            Layers         = $"平均 {avgLayers:N2}",
+            BoxL           = $"平均 {avgBoxL:N2}",
+            BoxW           = $"平均 {avgBoxW:N2}",
+            BoxH           = $"平均 {avgBoxH:N2}",
+            BoardThickness = $"平均 {avgThickness:N2}",
+            DevelopL       = $"合计 {developLength:N0}",
+            DevelopW       = $"合计 {developWidth:N0}"
         };
     }
 
@@ -113,16 +93,79 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
     }
 
     private readonly RelayCommand _readSelectedOrdersCommand;
+    private readonly RelayCommand _applyComputedMergeCommand;
+    private readonly RelayCommand _applyGridMergeCommand;
+    private readonly RelayCommand _clearMergeRulesCommand;
     private readonly RelayCommand<SheetColumn?> _renameColumnCommand;
     private readonly RelayCommand<object?> _previewReceiptCommand;
     private readonly RelayCommand<object?> _printReceiptCommand;
     private readonly RelayCommand<object?> _handPrintReceiptCommand;
+    private readonly RelayCommand<IList?> _batchPrintReceiptCommand;
 
     public ICommand ReadSelectedOrdersCommand => _readSelectedOrdersCommand;
+    public ICommand ApplyComputedMergeCommand => _applyComputedMergeCommand;
+    public ICommand ApplyGridMergeCommand => _applyGridMergeCommand;
+    public ICommand ClearMergeRulesCommand => _clearMergeRulesCommand;
     public ICommand RenameColumn => _renameColumnCommand;
     public ICommand PreviewReceipt => _previewReceiptCommand;
     public ICommand PrintReceipt => _printReceiptCommand;
     public ICommand HandPrintReceipt => _handPrintReceiptCommand;
+    public ICommand BatchPrintReceipt => _batchPrintReceiptCommand;
+
+    private SheetCellMergeRules? _mergeRules;
+
+    /// <summary>MVVM 绑定的单元格合并规则（绑定到 XAML 的 CellMergeRules="{Binding MergeRules}"，设为 null 即清除）。</summary>
+    public SheetCellMergeRules? MergeRules
+    {
+        get => _mergeRules;
+        set => SetProperty(ref _mergeRules, value);
+    }
+
+    private void ApplyComputedMerge()
+    {
+        if (SourceOrders is not { Count: > 0 })
+        {
+            Status = "请先加载数据库订单后再演示代码合并。";
+            return;
+        }
+        MergeRules = SheetCellMergeRules.Create<CorrugatedOrder>(m => m
+            // 1. 按同「优先级」相邻合并：全程 o => o.字段 强类型智能提示，同时展示原值合并、自定义单数统计与展开长/宽实时求和
+            .WhenSame(o => o.Priority, g => g
+                .Merge(o => o.Priority)
+                .Merge(o => o.OrderStatus).Compute(rows => $"同优先级 {rows.Count} 单")
+                .Merge(o => o.DevelopL).Sum(format: "合计 #,##0")
+                .Merge(o => o.DevelopW).Sum(format: "合计 #,##0"))
+            // 2. 按同「瓦楞层数」相邻合并：展示箱长均值（Average）
+            .WhenSame(o => o.Layers, g => g
+                .Merge(o => o.Layers)
+                .Merge(o => o.BoxL).Average(format: "均 #0")));
+        Status = "已应用 MVVM 流式合并：同优先级自动合并并求和展开长/宽（Sum）+ 统计单数（Compute），同瓦楞层数自动求箱长均值（Average）。";
+    }
+
+    private void ApplyGridMerge()
+    {
+        if (SourceOrders is not { Count: > 0 })
+        {
+            Status = "请先加载数据库订单后再演示二维 Grid 合并。";
+            return;
+        }
+        MergeRules = SheetCellMergeRules.Create<CorrugatedOrder>(m => m
+            // 演示跨多行 × 多列的定点大块合并（高优占坑，全程强类型属性表达式智能提示）
+            .Merge(startRow: 0, rowCount: 3, o => o.CustCode, o => o.CustName)
+            .Merge(startRow: 4, rowCount: 2, o => o.Product, o => o.BoxType)
+            // 演示左右两屏连续同值二维矩形 Grid 合并（自动避让高优块、杜绝梯形/L 形）
+            .Grid(o => o.Salesman, o => o.OrderStatus, o => o.Plant, o => o.Priority)
+                .Direction(SheetMergeDirection.HorizontalFirst)
+            .Grid(o => o.BoxType, o => o.Layers, o => o.Flute)
+                .Direction(SheetMergeDirection.HorizontalFirst));
+        Status = "已应用 MVVM 二维 Grid 合并：前几行展示跨列大块合并，业务员/状态/厂区/优先级与箱型/层数/楞型自动执行无梯形矩形合并。";
+    }
+
+    private void ClearMergeRules()
+    {
+        MergeRules = null;
+        Status = "已清除合并规则。";
+    }
 
     private string _selectedOrdersPreview = "Ctrl＋单击选中几行，再点击“读取选中行数据”查看。";
     public string SelectedOrdersPreview
@@ -174,7 +217,7 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
         try
         {
             if (await SpreadsheetFiles.ImportAsync<CorrugatedOrder>(
-                OrderHeaders, importedOrders => SourceOrders = importedOrders, cancellationToken: _lifetime.Token))
+                OrderColumns, importedOrders => SourceOrders = importedOrders, cancellationToken: _lifetime.Token))
                 Status = $"已导入 {SourceOrders?.Count ?? 0:N0} 条源数据。";
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
@@ -212,7 +255,7 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
         if (SourceOrders is not { } sourceOrders || IsLoading) return Task.CompletedTask;
 
         return ExportFileAsync(
-            token => SpreadsheetFiles.ExportAsync(OrderHeaders, sourceOrders,
+            token => SpreadsheetFiles.ExportAsync(OrderColumns, sourceOrders,
                 new FileExportOptions { StyleMode = ExportStyleMode }, cancellationToken: token),
             "全部源数据已导出。");
     }
@@ -230,66 +273,72 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
         finally { IsLoading = false; }
     }
 
-    /// <summary>20 列精简版表头，第一个导航页默认用它。</summary>
-    private static readonly IReadOnlyList<SheetHeader> CompactHeaders =
-    [
-            SheetHeader.Column(nameof(CorrugatedOrder.OrderNo), "订单号", c =>
-            {
-                c.Width = 150;
-                c.IsReadOnly = true;
-                c.HorizontalContentAlignment = HorizontalAlignment.Center;
-                c.VerticalContentAlignment = VerticalAlignment.Center;
-                c.HeaderHorizontalContentAlignment = HorizontalAlignment.Center;
-                c.HeaderVerticalContentAlignment = VerticalAlignment.Center;
-            }),
-            SheetHeader.Column(nameof(CorrugatedOrder.OrderDate), "订单日期", c =>
-            {
-                c.MergePolicy = SheetMergePolicy.Always;
-                c.Width = 120;
-                c.MinWidth = 108;
-                c.StringFormat = "{0:yyyy-MM-dd}";
-            }),
-            SheetHeader.Group("订单信息",
-                SheetHeader.Group("客户资料",
-                    SheetHeader.Column(nameof(CorrugatedOrder.CustCode), "客户编码"),
-                    SheetHeader.Column(nameof(CorrugatedOrder.CustName), "客户名称", c => { c.Width = 160; c.MinWidth = 156;c.MergePolicy = SheetMergePolicy.Always;  c.IsReadOnly = true;      }),
-                    SheetHeader.Column(nameof(CorrugatedOrder.Industry), "客户行业")),
-                    SheetHeader.Group("订单执行",
-                    SheetHeader.Column(nameof(CorrugatedOrder.DeliveryDate), "交货日期", c =>{
-                        c.Width = 120;
-                        c.MinWidth = 108;
-                        c.StringFormat = "{0:yyyy-MM-dd}";
-                      
+    /// <summary>20 列精简版统一列定义（单级列 + 三级分组表头统一用 Columns），第一个导航页默认用它。</summary>
+    private static readonly SheetColumnCollection CompactColumns = BuildCompactColumns();
 
-                    }),
-                    SheetHeader.Column(nameof(CorrugatedOrder.OrderStatus), "订单状态", c => c.MinWidth = 112),
-                    SheetHeader.Column(nameof(CorrugatedOrder.Salesman), "业务员"),
-                    SheetHeader.Column(nameof(CorrugatedOrder.Plant), "生产厂区"),
-                    SheetHeader.Column(nameof(CorrugatedOrder.Priority), "优先级", c => c.MinWidth = 112))),
-            SheetHeader.Group("产品信息",
-                SheetHeader.Group("箱型规格",
-                    SheetHeader.Column(nameof(CorrugatedOrder.Product), "产品名称", c => c.Width = 160),
-                    SheetHeader.Column(nameof(CorrugatedOrder.BoxType), "箱型代码"),
-                    // 方式 2（后台列定义链式写法）：按值设置前景色/背景色，未命中自动继承 RowStyle
-                    SheetHeader.Column(nameof(CorrugatedOrder.Layers), "瓦楞层数", c =>
-                    {
-                        c.HorizontalContentAlignment = HorizontalAlignment.Center;
-                        c.WhenValue(7, "#4ADE80", "#2622C55E")
-                         .WhenValue(3, "#FF6B81", "#26FF4D6D");
-                    }),
-                    SheetHeader.Column(nameof(CorrugatedOrder.Flute), "楞型")),
-                SheetHeader.Group("成箱尺寸",
-                    SheetHeader.Column(nameof(CorrugatedOrder.BoxL), "箱长(mm)"),
-                    SheetHeader.Column(nameof(CorrugatedOrder.BoxW), "箱宽(mm)"),
-                    SheetHeader.Column(nameof(CorrugatedOrder.BoxH), "箱高(mm)")),
-                SheetHeader.Group("纸板展开",
-                    SheetHeader.Column(nameof(CorrugatedOrder.BoardThickness), "纸板厚度(mm)", c => c.StringFormat = "{0:0.##}"),
-                    SheetHeader.Column(nameof(CorrugatedOrder.DevelopL), "展开长(mm)", c => c.MinWidth = 144),
-                    SheetHeader.Column(nameof(CorrugatedOrder.DevelopW), "展开宽(mm)", c => c.MinWidth = 144)))
-    ];
+    private static SheetColumnCollection BuildCompactColumns()
+    {
+        var layersCol = new SheetColumn
+        {
+            BindingPath = nameof(CorrugatedOrder.Layers),
+            Header = "瓦楞层数",
+            HorizontalContentAlignment = HorizontalAlignment.Center
+        };
+        // 方式 2（后台列定义链式写法）：按值设置前景色/背景色，未命中自动继承 RowStyle
+        layersCol.WhenValue(7, "#4ADE80", "#2622C55E")
+                 .WhenValue(3, "#FF6B81", "#26FF4D6D");
 
-    /// <summary>绑定到表格的三级表头。100 列页面由构造函数注入另一套。</summary>
-    public IReadOnlyList<SheetHeader> OrderHeaders { get; }
+        return new SheetColumnCollection()
+            .Add(new SheetColumn
+            {
+                BindingPath = nameof(CorrugatedOrder.OrderNo),
+                Header = "订单号",
+                Width = 150,
+                IsReadOnly = true,
+                IsRowKey = true,
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                HeaderHorizontalContentAlignment = HorizontalAlignment.Center,
+                HeaderVerticalContentAlignment = VerticalAlignment.Center
+            })
+            .Add(new SheetColumn
+            {
+                BindingPath = nameof(CorrugatedOrder.OrderDate),
+                Header = "订单日期",
+                MergePolicy = SheetMergePolicy.SameValue,
+                Width = 120,
+                MinWidth = 108,
+                StringFormat = "{0:yyyy-MM-dd}"
+            })
+            .AddGroup("订单信息", g => g
+                .AddGroup("客户资料", sub => sub
+                    .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.CustCode), Header = "客户编码" })
+                    .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.CustName), Header = "客户名称", Width = 160, MinWidth = 156, MergePolicy = SheetMergePolicy.SameValue, IsReadOnly = true })
+                    .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Industry), Header = "客户行业" }))
+                .AddGroup("订单执行", sub => sub
+                    .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.DeliveryDate), Header = "交货日期", Width = 120, MinWidth = 108, StringFormat = "{0:yyyy-MM-dd}" })
+                    .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.OrderStatus), Header = "订单状态", MinWidth = 112 })
+                    .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Salesman), Header = "业务员" })
+                    .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Plant), Header = "生产厂区" })
+                    .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Priority), Header = "优先级", MinWidth = 112 })))
+            .AddGroup("产品信息", g => g
+                .AddGroup("箱型规格", sub => sub
+                    .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Product), Header = "产品名称", Width = 160 })
+                    .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.BoxType), Header = "箱型代码" })
+                    .Add(layersCol)
+                    .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Flute), Header = "楞型" }))
+                .AddGroup("成箱尺寸", sub => sub
+                    .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.BoxL), Header = "箱长(mm)" })
+                    .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.BoxW), Header = "箱宽(mm)" })
+                    .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.BoxH), Header = "箱高(mm)" }))
+                .AddGroup("纸板展开", sub => sub
+                    .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.BoardThickness), Header = "纸板厚度(mm)", StringFormat = "{0:0.##}" })
+                    .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.DevelopL), Header = "展开长(mm)", MinWidth = 144 })
+                    .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.DevelopW), Header = "展开宽(mm)", MinWidth = 144 })));
+    }
+
+    /// <summary>绑定到表格 Columns 的统一列与三级表头定义。100 列页面由构造函数注入另一套。</summary>
+    public SheetColumnCollection OrderColumns { get; }
 
     private readonly string _rangeHint;
 
@@ -300,16 +349,16 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
     private double _loadMilliseconds;
 
     /// <param name="repository">数据源。</param>
-    /// <param name="headers">表头定义；不传则用 20 列精简版。</param>
+    /// <param name="columns">统一列与表头定义；不传则用 20 列精简版。</param>
     /// <param name="rangeHint">加载提示里显示的范围说明。</param>
     public OrdersPageViewModel(
         OrderRepository repository,
-        IReadOnlyList<SheetHeader>? headers = null,
+        SheetColumnCollection? columns = null,
         string rangeHint = "20 列 · 最多 100 万行")
     {
         _repository = repository;
         _rangeHint = rangeHint;
-        OrderHeaders = headers ?? CompactHeaders;
+        OrderColumns = columns ?? CompactColumns;
         _loadCommand = new AsyncRelayCommand(LoadAsync, CanLoad);
         _clearCommand = new RelayCommand(Clear, CanClear);
         _importCommand = new AsyncRelayCommand(ImportAsync, CanLoad);
@@ -317,6 +366,9 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
         _exportMergedCommand = new AsyncRelayCommand<SpreadsheetVisual>(sheet => ExportViewAsync(sheet, true), sheet => sheet is not null && CanClear());
         _exportSourceCommand = new AsyncRelayCommand(ExportSourceAsync, CanClear);
         _readSelectedOrdersCommand = new RelayCommand(ReadSelectedOrders);
+        _applyComputedMergeCommand = new RelayCommand(ApplyComputedMerge);
+        _applyGridMergeCommand = new RelayCommand(ApplyGridMerge);
+        _clearMergeRulesCommand = new RelayCommand(ClearMergeRules);
         _renameColumnCommand = new RelayCommand<SheetColumn?>(col =>
         {
             if (col is null) return;
@@ -326,6 +378,19 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
         _previewReceiptCommand = new RelayCommand<object?>(item => HandleRowMenuAction("预览标签", item));
         _printReceiptCommand = new RelayCommand<object?>(item => HandleRowMenuAction("打印标签", item));
         _handPrintReceiptCommand = new RelayCommand<object?>(item => HandleRowMenuAction("手动打印", item));
+        _batchPrintReceiptCommand = new RelayCommand<IList?>(HandleBatchRowMenuAction);
+    }
+
+    private void HandleBatchRowMenuAction(IList? items)
+    {
+        var orders = items?.OfType<CorrugatedOrder>().ToList() ?? [];
+        if (orders.Count == 0)
+        {
+            SelectedOrdersPreview = "[行右键菜单 · {sheet:SelectedRows}] 未选中任何订单行。";
+            return;
+        }
+        SelectedOrdersPreview = $"[行右键菜单 · {{sheet:SelectedRows}}] 批量打印已选中 {orders.Count:N0} 条订单（首单：{orders[0].OrderNo}，末单：{orders[^1].OrderNo}）";
+        Status = $"已触发批量打印：共 {orders.Count:N0} 单";
     }
 
     private void HandleRowMenuAction(string actionName, object? item)

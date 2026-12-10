@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
@@ -50,7 +51,7 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
     private ColumnCountOption _selectedColumnCount;
     private LoadModeOption _selectedLoadMode;
     private ColumnarSheetTable? _columnarTable;
-    private IReadOnlyList<SheetHeader>? _tableHeaders;
+    private SheetColumnCollection? _tableColumns;
     private bool _isBusy;
     private bool _isReadOnly = true;
     private bool _isLightTheme;
@@ -127,14 +128,15 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
             {
                 _clearCommand.NotifyCanExecuteChanged();
                 _exportCommand.NotifyCanExecuteChanged();
+                _showMemoryReportCommand.NotifyCanExecuteChanged();
             }
         }
     }
 
-    public IReadOnlyList<SheetHeader>? TableHeaders
+    public SheetColumnCollection? TableColumns
     {
-        get => _tableHeaders;
-        private set => SetProperty(ref _tableHeaders, value);
+        get => _tableColumns;
+        private set => SetProperty(ref _tableColumns, value);
     }
 
     public bool IsBusy
@@ -149,6 +151,7 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
                 _browseDbCommand.NotifyCanExecuteChanged();
                 _clearCommand.NotifyCanExecuteChanged();
                 _exportCommand.NotifyCanExecuteChanged();
+                _showMemoryReportCommand.NotifyCanExecuteChanged();
             }
         }
     }
@@ -179,12 +182,14 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
     private readonly RelayCommand _cancelCommand;
     private readonly RelayCommand _browseDbCommand;
     private readonly RelayCommand _clearCommand;
+    private readonly RelayCommand _showMemoryReportCommand;
     private readonly AsyncRelayCommand<SpreadsheetVisual?> _exportCommand;
 
     public ICommand LoadCommand => _loadCommand;
     public ICommand CancelCommand => _cancelCommand;
     public ICommand BrowseDbCommand => _browseDbCommand;
     public ICommand ClearCommand => _clearCommand;
+    public ICommand ShowMemoryReportCommand => _showMemoryReportCommand;
     public ICommand ExportCommand => _exportCommand;
 
     public ColumnarMemoryPageViewModel(IEnumerable<string> initialDbPaths)
@@ -197,6 +202,7 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
         _cancelCommand = new RelayCommand(CancelLoad, () => IsBusy);
         _browseDbCommand = new RelayCommand(BrowseDatabase, () => !IsBusy);
         _clearCommand = new RelayCommand(Clear, () => !IsBusy && ColumnarTable is not null);
+        _showMemoryReportCommand = new RelayCommand(ShowMemoryReport, () => !IsBusy && ColumnarTable is not null);
         _exportCommand = new AsyncRelayCommand<SpreadsheetVisual?>(ExportAsync, _ => !IsBusy && ColumnarTable is not null);
 
         foreach (string path in initialDbPaths.Distinct(StringComparer.OrdinalIgnoreCase))
@@ -247,33 +253,33 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
             // ③ 业务计算区（纯 LINQ 阅读习惯，零堆分配、不猜列类型）：
             // --- 示例 A：有实体类（Load<CorrugatedOrder> / From(List<CorrugatedOrder>) 直接返回强类型 ColumnarSheetTable<CorrugatedOrder>）---
             // 零 POCO 分配、列号静态固化，200 万行单列改 ~1–3 ms、聚合 ~8 ms；取消注释即可直接体验：
-            if (result.Table is ColumnarSheetTable<CorrugatedOrder> orders)
-            {
-                orders.Set(x => x.BoardThickness, v => v * 1.13);
-                orders.Where(x => x.Flute == "BC").Set(x => x.Flute, "特强BC");
-                orders.Where(x => x.Priority == "加急" && x.Layers == 7)
-                      .Set(x => x.BoxW, v => v + 50)
-                      .Set(x => x.OrderStatus, "加急处理中");
-                orders.Set("CalcArea", "计算面积", x => x.BoxL * x.BoxW / 1e6);
-                int deleted = orders.Where(x => x.OrderStatus == "已完成").Delete();
-                long sumW = orders.Where(x => x.Priority == "加急").Sum(x => x.BoxW);
-                int distinctN = orders.DistinctCount(x => x.OrderNo);
-            }
-            else
-            {
-                // --- 示例 B：无实体类（Load(reader) 返回 ColumnarSheetTable），直接按 SQL 原始字段名操作 ---
-                var rawTable = result.Table;
-                 rawTable.Set("board_thickness", r => r["board_thickness"] * 1.13);
-                 rawTable.Where(r => r["flute"] == "BC").Set("flute", "特强BC");
-                 rawTable.Set("calc_area", "计算面积", r => r["box_l"] * r["box_w"] / 1e6);
-                 double sumRaw = rawTable.Where(r => r["priority"] == "加急").Sum(r => r["box_w"]);
-            }
+            // if (result.Table is ColumnarSheetTable<CorrugatedOrder> orders)
+            // {
+            //     orders.Set(x => x.BoardThickness, v => v * 1.13);
+            //     orders.Where(x => x.Flute == "BC").Set(x => x.Flute, "特强BC");
+            //     orders.Where(x => x.Priority == "加急" && x.Layers == 7)
+            //           .Set(x => x.BoxW, v => v + 50)
+            //           .Set(x => x.OrderStatus, "加急处理中");
+            //     orders.Set("CalcArea", "计算面积", x => x.BoxL * x.BoxW / 1e6);
+            //     int deleted = orders.Where(x => x.OrderStatus == "已完成").Delete(); // 会删掉约 144.6 万条“已完成”行
+            //     long sumW = orders.Where(x => x.Priority == "加急").Sum(x => x.BoxW);
+            //     int distinctN = orders.DistinctCount(x => x.OrderNo);
+            // }
+            // else
+            // {
+            //     // --- 示例 B：无实体类（Load(reader) 返回 ColumnarSheetTable），直接按 SQL 原始字段名操作 ---
+            //     var rawTable = result.Table;
+            //     rawTable.Set("board_thickness", r => r["board_thickness"] * 1.13);
+            //     rawTable.Where(r => r["flute"] == "BC").Set("flute", "特强BC");
+            //     rawTable.Set("calc_area", "计算面积", r => r["box_l"] * r["box_w"] / 1e6);
+            //     double sumRaw = rawTable.Where(r => r["priority"] == "加急").Sum(r => r["box_w"]);
+            // }
 
             // ④ 绑定到表格并更新监控指标
-            //    无实体直读模式直接 TableHeaders = null（由 SpreadsheetVisual 按 SQL 列名自动生成列，完全零模板）
-            TableHeaders = loadMode == ColumnarOrderRepository.ColumnarLoadMode.SchemalessReader
+            //    无实体直读模式直接 TableColumns = null（由 SpreadsheetVisual 按 SQL 列名自动生成列，完全零模板）
+            TableColumns = loadMode == ColumnarOrderRepository.ColumnarLoadMode.SchemalessReader
                 ? null
-                : (colCount == 100 ? FullOrderHeaders.Create() : Create20ColumnHeaders());
+                : (colCount == 100 ? FullOrderHeaders.Create() : Create20ColumnDefinitions());
             ColumnarTable = result.Table;
             await UpdateLoadMetricsAsync(result, dbPath, heapBefore, token);
         }
@@ -346,12 +352,15 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
     private async Task<long> PrepareMemoryBaselineAsync(CancellationToken token)
     {
         ColumnarTable = null;
-        TableHeaders = null;
+        TableColumns = null;
         await Task.Run(() =>
         {
-            GC.Collect();
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
             GC.WaitForPendingFinalizers();
-            GC.Collect();
+            GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
         }, token);
         return GC.GetTotalMemory(false);
     }
@@ -375,9 +384,13 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
     {
         await Task.Run(() => GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true), token);
         long deltaBytes = Math.Max(1, GC.GetTotalMemory(false) - heapBefore);
+        int actualRows = result.Table.RowCount;
+        int actualCols = result.Table.ColumnCount;
+        long exactDataBytes = result.Table.EstimatedMemoryBytes;
+        double exactDataMb = exactDataBytes / (1024.0 * 1024.0);
+        double exactBytesPerRow = (double)exactDataBytes / Math.Max(1, actualRows);
         double actualMb = deltaBytes / (1024.0 * 1024.0);
-        double bytesPerRow = (double)deltaBytes / Math.Max(1, result.RowsLoaded);
-        double estPocoMb = result.RowsLoaded * (result.ColumnCount <= 20 ? 680.0 : 2500.0) / (1024.0 * 1024.0);
+        double estPocoMb = actualRows * (actualCols <= 20 ? 680.0 : 2500.0) / (1024.0 * 1024.0);
 
         string modeLabel = result.Mode switch
         {
@@ -386,17 +399,48 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
             _ => "From(List<CorrugatedOrder>) 实体集合转列式"
         };
 
-        RowCountText = $"{result.RowsLoaded:N0} 行 × {result.ColumnCount} 列";
+        RowCountText = $"{actualRows:N0} 行 × {actualCols} 列";
         LoadTimeText = $"{result.ElapsedMs / 1000.0:F2} s ({result.WorkerCount} 并发读)";
-        PocoCompareText = $"列式常驻 ~{actualMb:F1} MB（{bytesPerRow:F0} B/行） vs 普通 POCO 估算 ~{estPocoMb:F0} MB（省 ~{Math.Max(1, estPocoMb / Math.Max(1, actualMb)):F1}×）";
-        Status = $"已通过【{modeLabel}】加载 {Path.GetFileName(dbPath)}：{result.RowsLoaded:N0} 行 × {result.ColumnCount} 列，耗时 {result.ElapsedMs / 1000.0:F2} 秒。可直接排序、右键筛选、Ctrl+F 查找！";
+        PocoCompareText = $"纯数据 {exactDataMb:F1} MB（{exactBytesPerRow:F1} B/行） | GC增量 {actualMb:F1} MB vs 普通 POCO 估算 ~{estPocoMb:F0} MB（省 ~{Math.Max(1, estPocoMb / Math.Max(1, exactDataMb)):F1}×）";
+        Status = $"已通过【{modeLabel}】加载 {Path.GetFileName(dbPath)}：{actualRows:N0} 行 × {actualCols} 列，耗时 {result.ElapsedMs / 1000.0:F2} 秒。可直接排序、右键筛选、Ctrl+F 查找！";
         RefreshMemoryMetrics();
+    }
+
+    private void ShowMemoryReport()
+    {
+        if (ColumnarTable is null) return;
+        string report = ColumnarTable.GetMemoryReport();
+        var tb = new System.Windows.Controls.TextBox
+        {
+            Text = report,
+            IsReadOnly = true,
+            FontFamily = new System.Windows.Media.FontFamily("Consolas, Cascadia Mono, Courier New"),
+            FontSize = 13,
+            Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(15, 23, 42)),
+            Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(226, 232, 240)),
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(12),
+            VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto
+        };
+        var win = new Window
+        {
+            Title = $"列式表真实数据内存明细（{ColumnarTable.RowCount:N0} 行 × {ColumnarTable.ColumnCount} 列 · 纯数据 {ColumnarTable.EstimatedMemoryBytes / 1048576.0:F2} MB）",
+            Width = 860,
+            Height = 560,
+            Owner = Application.Current?.MainWindow,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = tb
+        };
+        win.ShowDialog();
     }
 
     private void Clear()
     {
         ColumnarTable = null;
-        TableHeaders = null;
+        TableColumns = null;
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
         GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
         RowCountText = "0 行";
         LoadTimeText = "-";
@@ -442,33 +486,51 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
         catch { }
     }
 
-    private static IReadOnlyList<SheetHeader> Create20ColumnHeaders() =>
-    [
-        SheetHeader.Column(nameof(CorrugatedOrder.OrderNo), "订单号", c => { c.Width = 152; c.MinWidth = 148; c.IsReadOnly = true; c.HorizontalContentAlignment = HorizontalAlignment.Center; }),
-        SheetHeader.Column(nameof(CorrugatedOrder.OrderDate), "订单日期", c => { c.Width = 112; c.MinWidth = 108; c.StringFormat = "{0:yyyy-MM-dd}"; c.HorizontalContentAlignment = HorizontalAlignment.Center; }),
-        SheetHeader.Group("订单信息",
-            SheetHeader.Group("客户资料",
-                SheetHeader.Column(nameof(CorrugatedOrder.CustCode), "客户编码", c => c.Width = 96),
-                SheetHeader.Column(nameof(CorrugatedOrder.CustName), "客户名称", c => c.Width = 132),
-                SheetHeader.Column(nameof(CorrugatedOrder.Industry), "客户行业", c => c.Width = 104)),
-            SheetHeader.Group("订单执行",
-                SheetHeader.Column(nameof(CorrugatedOrder.DeliveryDate), "交货日期", c => { c.Width = 112; c.StringFormat = "{0:yyyy-MM-dd}"; c.HorizontalContentAlignment = HorizontalAlignment.Center; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.OrderStatus), "订单状态", c => { c.Width = 96; c.HorizontalContentAlignment = HorizontalAlignment.Center; }),
-                SheetHeader.Column(nameof(CorrugatedOrder.Salesman), "业务员", c => c.Width = 84),
-                SheetHeader.Column(nameof(CorrugatedOrder.Plant), "生产厂区", c => c.Width = 92),
-                SheetHeader.Column(nameof(CorrugatedOrder.Priority), "优先级", c => { c.Width = 82; c.HorizontalContentAlignment = HorizontalAlignment.Center; }))),
-        SheetHeader.Group("产品规格",
-            SheetHeader.Column(nameof(CorrugatedOrder.Product), "产品名称", c => c.Width = 128),
-            SheetHeader.Column(nameof(CorrugatedOrder.BoxType), "箱型代码", c => c.Width = 86),
-            SheetHeader.Column(nameof(CorrugatedOrder.Layers), "瓦楞层数", c => { c.Width = 88; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-            SheetHeader.Column(nameof(CorrugatedOrder.Flute), "楞型", c => c.Width = 76),
-            SheetHeader.Column(nameof(CorrugatedOrder.BoxL), "箱长(mm)", c => { c.Width = 92; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-            SheetHeader.Column(nameof(CorrugatedOrder.BoxW), "箱宽(mm)", c => { c.Width = 92; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-            SheetHeader.Column(nameof(CorrugatedOrder.BoxH), "箱高(mm)", c => { c.Width = 92; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-            SheetHeader.Column(nameof(CorrugatedOrder.BoardThickness), "纸板厚度(mm)", c => { c.Width = 108; c.StringFormat = "{0:0.##}"; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-            SheetHeader.Column(nameof(CorrugatedOrder.DevelopL), "展开长(mm)", c => { c.Width = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; }),
-            SheetHeader.Column(nameof(CorrugatedOrder.DevelopW), "展开宽(mm)", c => { c.Width = 104; c.HorizontalContentAlignment = HorizontalAlignment.Right; }))
-    ];
+    private static SheetColumnCollection Create20ColumnDefinitions() => new SheetColumnCollection()
+        .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.OrderNo), Header = "订单号", Width = 152, MinWidth = 148, IsReadOnly = true, HorizontalContentAlignment = HorizontalAlignment.Center })
+        .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.OrderDate), Header = "订单日期", Width = 112, MinWidth = 108, StringFormat = "{0:yyyy-MM-dd}", HorizontalContentAlignment = HorizontalAlignment.Center })
+        .AddGroup("订单信息", g => g
+            .AddGroup("客户资料", sub => sub
+                .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.CustCode), Header = "客户编码", Width = 96 })
+                .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.CustName), Header = "客户名称", Width = 132 })
+                .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Industry), Header = "客户行业", Width = 104 }))
+            .AddGroup("订单执行", sub => sub
+                .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.DeliveryDate), Header = "交货日期", Width = 112, StringFormat = "{0:yyyy-MM-dd}", HorizontalContentAlignment = HorizontalAlignment.Center })
+                .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.OrderStatus), Header = "订单状态", Width = 96, HorizontalContentAlignment = HorizontalAlignment.Center })
+                .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Salesman), Header = "业务员", Width = 84 })
+                .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Plant), Header = "生产厂区", Width = 92 })
+                .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Priority), Header = "优先级", Width = 82, HorizontalContentAlignment = HorizontalAlignment.Center })))
+        .AddGroup("产品规格", g => g
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Product), Header = "产品名称", Width = 128 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.BoxType), Header = "箱型代码", Width = 86 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Layers), Header = "瓦楞层数", Width = 88, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.Flute), Header = "楞型", Width = 76 })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.BoxL), Header = "箱长(mm)", Width = 92, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.BoxW), Header = "箱宽(mm)", Width = 92, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.BoxH), Header = "箱高(mm)", Width = 92, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.BoardThickness), Header = "纸板厚度(mm)", Width = 108, StringFormat = "{0:0.##}", HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.DevelopL), Header = "展开长(mm)", Width = 104, HorizontalContentAlignment = HorizontalAlignment.Right })
+            .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.DevelopW), Header = "展开宽(mm)", Width = 104, HorizontalContentAlignment = HorizontalAlignment.Right }));
+
+    /// <summary>
+    /// v3.1.98+ 列式零装箱汇总计算器：绑定到 XAML 的 SummaryCalculator="{Binding ColumnarSummary}"，
+    /// 200 万行 ColumnarSheetTable 后台直接扫类型数组（0 装箱、0 实体分配）。
+    /// </summary>
+    public SheetSummaryCalculator ColumnarSummary { get; } =
+        SheetSummaryCalculator.Create(CalculateColumnarSummary);
+
+    private static OrderSummary? CalculateColumnarSummary(SheetViewContext view, CancellationToken token)
+    {
+        if (view.RowCount == 0) return null;
+        return new OrderSummary
+        {
+            OrderNo  = $"共 {view.RowCount:N0} 行",
+            BoxL     = $"平均 {view.Average(nameof(CorrugatedOrder.BoxL), token):N1}",
+            BoxW     = $"平均 {view.Average(nameof(CorrugatedOrder.BoxW), token):N1}",
+            DevelopL = $"合计 {view.SumInt64(nameof(CorrugatedOrder.DevelopL), token):N0}",
+            DevelopW = $"合计 {view.SumInt64(nameof(CorrugatedOrder.DevelopW), token):N0}"
+        };
+    }
 
     public void Dispose()
     {

@@ -83,18 +83,18 @@
                        Text="验证 LRU 命中与淘汰：先点「跳至第 1 行」再点「跳至第 50 万行」，再点回「跳至第 1 行」——“后端实读”次数完全不变（LRU 缓存命中、0ms 秒开）；点「连跳 20 页演示 LRU 淘汰」后，“LRU 已淘汰冷页”持续上升而“LRU 常驻页”始终封顶、内存恒定不涨，此时再跳回第 1 行才会重新触发后端读取。" />
         </StackPanel>
 
-        <!-- 表格主区域：纯 XAML 绑定 DataSource + FirstVisibleRow，零 code-behind 胶水 -->
+        <!-- 表格主区域：纯 XAML 绑定 ItemsSource（自动识别 PagedSheetDataSource）+ FirstVisibleRow，零 code-behind 胶水 -->
         <Border Background="{DynamicResource LightExcel.Surface}" BorderBrush="{DynamicResource LightExcel.Border}"
                 BorderThickness="1" CornerRadius="10" Padding="1">
-            <sheet:SpreadsheetVisual DataSource="{Binding PagedSource}"
+            <sheet:SpreadsheetVisual ItemsSource="{Binding PagedSource}"
                                      FirstVisibleRow="{Binding CurrentFirstRow, Mode=TwoWay}"
-                                     IsLayoutPersistenceEnabled="False"
                                      IsReadOnly="True"
                                      FrozenColumnCount="2"
                                      CornerRadius="9"
                                      CanUserCopyPaste="True"
                                      CanUserSortColumns="False"
-                                     CanUserFilterColumns="False">
+                                     CanUserFilterColumns="False"
+                                     CanUserOpenTableSettings="True">
                 <sheet:SpreadsheetVisual.Columns>
                     <sheet:SheetColumn Header="订单号" Width="145" />
                     <sheet:SheetColumn Header="所属页号" Width="115" />

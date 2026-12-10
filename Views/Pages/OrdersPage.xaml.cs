@@ -37,7 +37,7 @@ public partial class OrdersPage : UserControl, ITestPage
         Glyph = glyph;
         // 同一套页面代码复用两次时，列布局缓存按控件名存储会互相覆盖，
         // 第二个实例关掉持久化，各自用默认列宽。
-        Sheet.IsLayoutPersistenceEnabled = persistLayout;
+        Sheet.SaveTableSettings = persistLayout;
 
         _filteringDescriptor = DependencyPropertyDescriptor.FromProperty(
             CoreSheet.IsFilteringProperty, typeof(CoreSheet));
@@ -98,12 +98,18 @@ public partial class OrdersPage : UserControl, ITestPage
 
     private void OpenColumnSettings_Click(object sender, RoutedEventArgs e)
     {
-        if (!Sheet.IsLayoutPersistenceEnabled || !Sheet.CanUserHideColumns)
+        if (!Sheet.CanUserOpenTableSettings)
         {
-            QueryStatus.Text = "请先勾选“列设置菜单”并启用布局记忆后再打开列设置。";
+            QueryStatus.Text = "请先允许打开表格设置。";
             return;
         }
-        Sheet.OpenColumnSettings();
+        Sheet.OpenTableSettings(initialTab: 1);
+    }
+
+    private void MultipleRowsToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (Sheet is null) return;
+        Sheet.SelectionMode = MultipleRowsToggle.IsChecked == true ? DataGridSelectionMode.Extended : DataGridSelectionMode.Single;
     }
 
     private void ThemeToggle_Changed(object sender, RoutedEventArgs e)
@@ -127,52 +133,6 @@ public partial class OrdersPage : UserControl, ITestPage
             2 => LightExcel.DataExchange.XlsxStyleMode.None,
             _ => LightExcel.DataExchange.XlsxStyleMode.LightPrint
         };
-    }
-
-    private void ApplyComputedMerge_Click(object sender, RoutedEventArgs e)
-    {
-        if (Sheet.DataRowCount == 0)
-        {
-            QueryStatus.Text = "请先加载数据库订单后再演示代码合并。";
-            return;
-        }
-        Sheet.ConfigureCellMerges<CorrugatedOrder>(m => m
-            // 1. 按同「优先级」相邻合并：同时展示原值合并、自定义单数统计（Compute）与展开长/宽实时求和（Sum）
-            .WhenSame(o => o.Priority, g => g
-                .Merge("Priority")
-                .Merge("OrderStatus").Compute(rows => $"同优先级 {rows.Count} 单")
-                .Merge("DevelopL").Sum(o => (decimal)o.DevelopL, format: "合计 #,##0")
-                .Merge("DevelopW").Sum(o => (decimal)o.DevelopW, format: "合计 #,##0"))
-            // 2. 按同「瓦楞层数」相邻合并：展示箱长均值（Average）
-            .WhenSame(o => o.Layers, g => g
-                .Merge("Layers")
-                .Merge("BoxL").Average(o => (decimal)o.BoxL, format: "均 #0")));
-        QueryStatus.Text = "已应用代码流式合并：同优先级自动合并并求和展开长/宽（Sum）+ 统计单数（Compute），同瓦楞层数自动求箱长均值（Average）。";
-    }
-
-    private void ApplyGridMerge_Click(object sender, RoutedEventArgs e)
-    {
-        if (Sheet.DataRowCount == 0)
-        {
-            QueryStatus.Text = "请先加载数据库订单后再演示二维 Grid 合并。";
-            return;
-        }
-        Sheet.ConfigureCellMerges<CorrugatedOrder>(m => m
-            // 演示跨多行 × 多列的定点大块合并（高优占坑）
-            .Merge(startRow: 0, rowCount: 3, "CustCode", "CustName")
-            .Merge(startRow: 4, rowCount: 2, "Product", "BoxType")
-            // 演示左右两屏连续同值二维矩形 Grid 合并（自动避让高优块、杜绝梯形/L 形）
-            .Grid("Salesman", "OrderStatus", "Plant", "Priority")
-                .Direction(SheetMergeDirection.HorizontalFirst)
-            .Grid("BoxType", "Layers", "Flute")
-                .Direction(SheetMergeDirection.HorizontalFirst));
-        QueryStatus.Text = "已应用二维 Grid 合并：前几行展示跨列大块合并，业务员/状态/厂区/优先级与箱型/层数/楞型自动执行无梯形矩形合并。";
-    }
-
-    private void ClearConfiguredMerge_Click(object sender, RoutedEventArgs e)
-    {
-        Sheet.ClearConfiguredCellMerges();
-        QueryStatus.Text = "已清除代码合并规则。";
     }
 
     /// <summary>窗口关闭时由外壳统一调用：解绑控件事件并释放 ViewModel。</summary>

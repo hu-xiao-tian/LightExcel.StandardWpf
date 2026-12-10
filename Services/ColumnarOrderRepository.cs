@@ -189,7 +189,12 @@ public sealed class ColumnarOrderRepository
                     progress?.Report((total, targetRows));
                 }
             });
+            table.Compact(compactLoh: true);
         }
+
+        if (workers == 1)
+            table.Compact(compactLoh: true);
+        SqliteConnection.ClearAllPools();
 
         progress?.Report((targetRows, targetRows));
         sw.Stop();
@@ -201,7 +206,8 @@ public sealed class ColumnarOrderRepository
         {
             DataSource = databasePath,
             Mode = SqliteOpenMode.ReadOnly,
-            Cache = SqliteCacheMode.Private
+            Cache = SqliteCacheMode.Private,
+            Pooling = false
         }.ToString();
 
     private static SqliteConnection OpenOptimizedReadOnlyConnection(string connectionString)
@@ -209,7 +215,9 @@ public sealed class ColumnarOrderRepository
         var conn = new SqliteConnection(connectionString);
         conn.Open();
         using var pragma = conn.CreateCommand();
-        pragma.CommandText = "PRAGMA mmap_size = 2147483648; PRAGMA temp_store = MEMORY;";
+        // IPC-friendly: Pooling=false ensures mmap unmaps immediately when load finishes (zero lingering 1.4 GB WS),
+        // while 256 MB mmap window during read preserves full parallel SQLite I/O speed on 4-core IPCs.
+        pragma.CommandText = "PRAGMA mmap_size = 268435456; PRAGMA cache_size = -4000; PRAGMA temp_store = MEMORY;";
         pragma.ExecuteNonQuery();
         return conn;
     }
