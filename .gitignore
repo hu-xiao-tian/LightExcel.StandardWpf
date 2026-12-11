@@ -7,5 +7,5 @@
 /data/*
 
 /packages/*
-!/packages/LightExcel.Core.3.2.4.nupkg
-!/packages/LightExcel.DataExchange.3.2.4.nupkg
+!/packages/LightExcel.Core.3.2.6.nupkg
+!/packages/LightExcel.DataExchange.3.2.6.nupkg

@@ -256,6 +256,33 @@ public sealed class OrderRepository
         int totalAffected = 0;
         using var tx = connection.BeginTransaction();
 
+        // 0. 插入新增的记录（按表结构白名单自动映射全部匹配字段）
+        if (changes.Added.Count > 0)
+        {
+            var insertCols = typeof(CorrugatedOrder)
+                .GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+                .Where(p => p.CanRead && colMap.ContainsKey(NormalizeIdentifier(p.Name)))
+                .Select(p => (Prop: p, DbCol: colMap[NormalizeIdentifier(p.Name)]))
+                .ToArray();
+
+            string colListSql = string.Join(", ", insertCols.Select(c => $"\"{c.DbCol.Replace("\"", "\"\"")}\""));
+            string paramListSql = string.Join(", ", insertCols.Select((_, i) => $"@p{i}"));
+            string insertSql = $"INSERT INTO \"{TableName}\" ({colListSql}) VALUES ({paramListSql});";
+
+            foreach (var added in changes.Added)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (string.IsNullOrWhiteSpace(added.OrderNo)) continue;
+
+                using var cmd = connection.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = insertSql;
+                for (int i = 0; i < insertCols.Length; i++)
+                    cmd.Parameters.AddWithValue($"@p{i}", ConvertToSqliteValue(insertCols[i].Prop.GetValue(added)));
+                totalAffected += cmd.ExecuteNonQuery();
+            }
+        }
+
         // 1. 仅更新被修改行中实际改动的字段
         foreach (var rowChange in changes.Modified)
         {

@@ -71,6 +71,8 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
 
     // 命令的具体实现留在私有字段里，对外只暴露 ICommand
     private readonly AsyncRelayCommand _loadCommand;
+    private readonly RelayCommand _addOrderCommand;
+    private readonly RelayCommand<IList?> _deleteSelectedCommand;
     private readonly RelayCommand _clearCommand;
     private readonly AsyncRelayCommand _saveChangesCommand;
     private readonly RelayCommand _discardChangesCommand;
@@ -79,6 +81,8 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
     private readonly AsyncRelayCommand _exportMergedCommand;
     private readonly AsyncRelayCommand _exportSourceCommand;
 
+    public ICommand AddOrderCommand => _addOrderCommand;
+    public ICommand DeleteSelectedCommand => _deleteSelectedCommand;
     public ICommand SaveChangesCommand => _saveChangesCommand;
     public ICommand DiscardChangesCommand => _discardChangesCommand;
     public ICommand ImportCommand => _importCommand;
@@ -351,6 +355,8 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
         _rangeHint = rangeHint;
         OrderColumns = columns ?? CompactColumns;
         _loadCommand = new AsyncRelayCommand(LoadAsync, CanLoad);
+        _addOrderCommand = new RelayCommand(AddOrder, CanClear);
+        _deleteSelectedCommand = new RelayCommand<IList?>(DeleteSelected, _ => CanClear());
         _clearCommand = new RelayCommand(Clear, CanClear);
         _saveChangesCommand = new AsyncRelayCommand(SaveChangesAsync, CanSaveOrDiscard);
         _discardChangesCommand = new RelayCommand(DiscardChanges, CanSaveOrDiscard);
@@ -412,6 +418,8 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
             if (ReferenceEquals(_sourceOrders, value)) return;
             if (SetProperty(ref _sourceOrders, value))
             {
+                _addOrderCommand.NotifyCanExecuteChanged();
+                _deleteSelectedCommand.NotifyCanExecuteChanged();
                 _clearCommand.NotifyCanExecuteChanged();
                 _exportCommand.NotifyCanExecuteChanged();
                 _exportMergedCommand.NotifyCanExecuteChanged();
@@ -442,6 +450,8 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
             if (!SetProperty(ref _isLoading, value)) return;
 
             _loadCommand.NotifyCanExecuteChanged();
+            _addOrderCommand.NotifyCanExecuteChanged();
+            _deleteSelectedCommand.NotifyCanExecuteChanged();
             _clearCommand.NotifyCanExecuteChanged();
             _saveChangesCommand.NotifyCanExecuteChanged();
             _discardChangesCommand.NotifyCanExecuteChanged();
@@ -516,6 +526,61 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
 
     private bool CanSaveOrDiscard() => !IsLoading && OrderController.HasChanges;
 
+    private void AddOrder()
+    {
+        if (SourceOrders is null || IsLoading) return;
+
+        var today = DateTime.Today;
+        var newOrder = new CorrugatedOrder
+        {
+            OrderNo = $"NEW{DateTime.Now:yyyyMMddHHmmssfff}",
+            OrderDate = today,
+            CustCode = "C-9999",
+            CustName = "新增测试客户",
+            Industry = "电子制造",
+            DeliveryDate = today.AddDays(7),
+            OrderStatus = "待排产",
+            Salesman = "李婷",
+            Plant = "杭州厂",
+            Priority = "加急",
+            Product = "新增瓦楞纸箱",
+            BoxType = "0201",
+            Layers = 5,
+            Flute = "BC",
+            BoxL = 400,
+            BoxW = 300,
+            BoxH = 250,
+            BoardThickness = 6.8,
+            DevelopL = 1440,
+            DevelopW = 560
+        };
+
+        // 插入顶部便于立刻看到与继续编辑；OrderController 自动计入 Added
+        SourceOrders.Insert(0, newOrder);
+        SelectedOrder = newOrder;
+        Status = $"已新增订单 {newOrder.OrderNo}（未保存，点击「保存写库」执行 SQLite INSERT，或「放弃修改」撤销新增）。";
+    }
+
+    private void DeleteSelected(IList? paramItems)
+    {
+        if (SourceOrders is null || IsLoading) return;
+
+        var targets = (paramItems ?? SelectedOrders)?.OfType<CorrugatedOrder>().ToList() ?? [];
+        if (targets.Count == 0 && SelectedOrder is { } current)
+            targets.Add(current);
+
+        if (targets.Count == 0)
+        {
+            Status = "请先选中要删除的订单行（支持 Ctrl / Shift 多选）。";
+            return;
+        }
+
+        foreach (var item in targets)
+            SourceOrders.Remove(item);
+
+        Status = $"已在内存中删除 {targets.Count:N0} 条订单（未保存，点击「保存写库」执行 SQLite DELETE，或「放弃修改」一键恢复）。";
+    }
+
     private async Task SaveChangesAsync()
     {
         var diff = OrderController.GetChanges();
@@ -526,7 +591,7 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
         {
             int affected = await _repository.SaveChangesAsync(diff, _lifetime.Token);
             OrderController.AcceptChanges();
-            Status = $"已将 {diff.Modified.Count} 行修改（{diff.Deleted.Count} 行删除，影响 {affected} 条记录）增量写回 SQLite 数据库。";
+            Status = $"增量写回 SQLite 成功：新增 {diff.Added.Count} 行、修改 {diff.Modified.Count} 行、删除 {diff.Deleted.Count} 行（共影响 {affected} 条记录）。";
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception ex)
@@ -542,7 +607,7 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
     private void DiscardChanges()
     {
         OrderController.RejectChanges();
-        Status = "已放弃全部未保存修改，内存数据已还原为原始值。";
+        Status = "已放弃全部未保存变更（修改格已还原、未保存新增行已移除、已删行已恢复）。";
     }
 
     public void Dispose() => _lifetime.Cancel();

@@ -15,8 +15,14 @@
         <!-- 第一行：数据加载与文件导入导出 -->
         <WrapPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
             <Button Style="{DynamicResource LightExcel.PrimaryButtonStyle}" Content="加载数据库订单" Command="{Binding LoadCommand}" Padding="12,5" Margin="0,0,8,4" />
+            <Button Style="{DynamicResource LightExcel.ButtonStyle}" Content="新增订单" Command="{Binding AddOrderCommand}"
+                    ToolTip="在顶部插入一条新订单（自动进入 OrderController 的 Added 列表，保存写库时执行 SQLite INSERT）。"
+                    Padding="10,5" Margin="0,0,8,4" />
+            <Button Style="{DynamicResource LightExcel.ButtonStyle}" Content="删除选中" Command="{Binding DeleteSelectedCommand}"
+                    ToolTip="删除当前选中的单行或多行订单（自动进入 OrderController 的 Deleted 列表，保存写库时执行 SQLite DELETE，放弃修改可一键恢复）。"
+                    Padding="10,5" Margin="0,0,8,4" />
             <Button Style="{DynamicResource LightExcel.ButtonStyle}" Command="{Binding SaveChangesCommand}"
-                    ToolTip="使用 OrderController.GetChanges() 将已改动的行与字段通过事务增量写回 SQLite 数据库。"
+                    ToolTip="使用 OrderController.GetChanges() 将新增/修改/删除通过单事务增量写回 SQLite 数据库。"
                     Padding="10,5" Margin="0,0,8,4">
                 <TextBlock>
                     <Run Text="保存写库" /><Run Text=" (" /><Run Text="{Binding OrderController.ChangedRowCount, Mode=OneWay}" /><Run Text=")" />
@@ -173,6 +179,9 @@
                                   CommandParameter="{sheet:SelectedRows}" />
                         <MenuItem Header="手动打印" Command="{Binding HandPrintReceipt}"
                                   CommandParameter="{sheet:SelectedRow}" />
+                        <Separator />
+                        <MenuItem Header="删除选中行" Command="{Binding DeleteSelectedCommand}"
+                                  CommandParameter="{sheet:SelectedRows}" />
                     </ContextMenu>
                 </sheet:SpreadsheetVisual.RowContextMenu>
                 <sheet:SpreadsheetVisual.ColumnHeaderStyle>

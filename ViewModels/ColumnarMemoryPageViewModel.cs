@@ -52,6 +52,8 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
     private LoadModeOption _selectedLoadMode;
     private ColumnarSheetTable? _columnarTable;
     private SheetColumnCollection? _tableColumns;
+    private IReadOnlyList<object>? _selectedRows;
+    private int _selectedRowIndex = -1;
     private string? _loadedDbPath;
     private bool _isBusy;
     private bool _isReadOnly = true;
@@ -130,10 +132,28 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
                 _clearCommand.NotifyCanExecuteChanged();
                 _exportCommand.NotifyCanExecuteChanged();
                 _showMemoryReportCommand.NotifyCanExecuteChanged();
+                _addRowCommand.NotifyCanExecuteChanged();
+                _deleteSelectedCommand.NotifyCanExecuteChanged();
                 _saveChangesCommand.NotifyCanExecuteChanged();
                 _discardChangesCommand.NotifyCanExecuteChanged();
             }
         }
+    }
+
+    public IReadOnlyList<object>? SelectedRows
+    {
+        get => _selectedRows;
+        set
+        {
+            if (SetProperty(ref _selectedRows, value))
+                _deleteSelectedCommand.NotifyCanExecuteChanged();
+        }
+    }
+
+    public int SelectedRowIndex
+    {
+        get => _selectedRowIndex;
+        set => SetProperty(ref _selectedRowIndex, value);
     }
 
     public SheetColumnCollection? TableColumns
@@ -155,6 +175,8 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
                 _clearCommand.NotifyCanExecuteChanged();
                 _exportCommand.NotifyCanExecuteChanged();
                 _showMemoryReportCommand.NotifyCanExecuteChanged();
+                _addRowCommand.NotifyCanExecuteChanged();
+                _deleteSelectedCommand.NotifyCanExecuteChanged();
                 _saveChangesCommand.NotifyCanExecuteChanged();
                 _discardChangesCommand.NotifyCanExecuteChanged();
             }
@@ -188,6 +210,8 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
     private readonly RelayCommand _browseDbCommand;
     private readonly RelayCommand _clearCommand;
     private readonly RelayCommand _showMemoryReportCommand;
+    private readonly RelayCommand _addRowCommand;
+    private readonly RelayCommand<object?> _deleteSelectedCommand;
     private readonly AsyncRelayCommand _exportCommand;
     private readonly AsyncRelayCommand _saveChangesCommand;
     private readonly RelayCommand _discardChangesCommand;
@@ -202,6 +226,8 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
     public ICommand BrowseDbCommand => _browseDbCommand;
     public ICommand ClearCommand => _clearCommand;
     public ICommand ShowMemoryReportCommand => _showMemoryReportCommand;
+    public ICommand AddRowCommand => _addRowCommand;
+    public ICommand DeleteSelectedCommand => _deleteSelectedCommand;
     public ICommand ExportCommand => _exportCommand;
     public ICommand SaveChangesCommand => _saveChangesCommand;
     public ICommand DiscardChangesCommand => _discardChangesCommand;
@@ -217,6 +243,8 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
         _browseDbCommand = new RelayCommand(BrowseDatabase, () => !IsBusy);
         _clearCommand = new RelayCommand(Clear, () => !IsBusy && ColumnarTable is not null);
         _showMemoryReportCommand = new RelayCommand(ShowMemoryReport, () => !IsBusy && ColumnarTable is not null);
+        _addRowCommand = new RelayCommand(AddRow, () => !IsBusy && ColumnarTable is not null);
+        _deleteSelectedCommand = new RelayCommand<object?>(DeleteSelected, CanDeleteSelected);
         _exportCommand = new AsyncRelayCommand(ExportAsync, () => !IsBusy && ColumnarTable is not null);
         _saveChangesCommand = new AsyncRelayCommand(SaveChangesToSqliteAsync, () => !IsBusy && ColumnarTable is not null && !string.IsNullOrEmpty(_loadedDbPath) && SheetController.HasChanges);
         _discardChangesCommand = new RelayCommand(DiscardChanges, () => !IsBusy && ColumnarTable is not null && SheetController.HasChanges);
@@ -386,7 +414,8 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
             int affected = await ColumnarOrderRepository.SaveChangesAsync(_loadedDbPath, ColumnarTable, diff);
             sw.Stop();
             SheetController.AcceptChanges();
-            Status = $"已将列式表中 {diff.Modified.Count:N0} 行改动（影响 {affected:N0} 条 SQLite 记录）增量写回 {Path.GetFileName(_loadedDbPath)}，耗时 {sw.ElapsedMilliseconds} ms。";
+            RowCountText = $"{ColumnarTable.RowCount:N0} 行 × {ColumnarTable.ColumnCount} 列";
+            Status = $"已将列式表变更（新增 {diff.Added.Count:N0} 行、修改 {diff.Modified.Count:N0} 行、删除 {diff.Deleted.Count:N0} 行，共影响 {affected:N0} 条 SQLite 记录）增量写回 {Path.GetFileName(_loadedDbPath)}，耗时 {sw.ElapsedMilliseconds} ms。";
         }
         catch (Exception ex)
         {
@@ -398,10 +427,134 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void AddRow()
+    {
+        if (IsBusy || ColumnarTable is null) return;
+        string newOrderNo = $"COL{DateTime.Now:yyyyMMddHHmmssfff}";
+        DateTime today = DateTime.Today;
+
+        if (ColumnarTable is ColumnarSheetTable<CorrugatedOrder> typedTable)
+        {
+            typedTable.AddRow(new CorrugatedOrder
+            {
+                OrderNo = newOrderNo,
+                OrderDate = today,
+                DeliveryDate = today.AddDays(7),
+                CustCode = "C-NEW",
+                CustName = "新客户（列式新增）",
+                Industry = "电商物流",
+                OrderStatus = "待排产",
+                Salesman = "李婷",
+                Plant = "杭州厂",
+                Priority = "普通",
+                Product = "瓦楞纸箱",
+                BoxType = "0201",
+                Layers = 5,
+                Flute = "BC",
+                BoardThickness = 6.5,
+                BoxL = 400,
+                BoxW = 300,
+                BoxH = 250,
+                DevelopL = 1435,
+                DevelopW = 550
+            });
+        }
+        else
+        {
+            ColumnarTable.AddRow(w =>
+            {
+                TrySetCol(ColumnarTable, w, "order_no", newOrderNo);
+                TrySetCol(ColumnarTable, w, "order_date", today);
+                TrySetCol(ColumnarTable, w, "delivery_date", today.AddDays(7));
+                TrySetCol(ColumnarTable, w, "cust_code", "C-NEW");
+                TrySetCol(ColumnarTable, w, "cust_name", "新客户（列式新增）");
+                TrySetCol(ColumnarTable, w, "industry", "电商物流");
+                TrySetCol(ColumnarTable, w, "order_status", "待排产");
+                TrySetCol(ColumnarTable, w, "salesman", "李婷");
+                TrySetCol(ColumnarTable, w, "plant", "杭州厂");
+                TrySetCol(ColumnarTable, w, "priority", "普通");
+                TrySetCol(ColumnarTable, w, "product", "瓦楞纸箱");
+                TrySetCol(ColumnarTable, w, "box_type", "0201");
+                TrySetCol(ColumnarTable, w, "layers", 5);
+                TrySetCol(ColumnarTable, w, "flute", "BC");
+                TrySetCol(ColumnarTable, w, "board_thickness", 6.5);
+                TrySetCol(ColumnarTable, w, "box_l", 400);
+                TrySetCol(ColumnarTable, w, "box_w", 300);
+                TrySetCol(ColumnarTable, w, "box_h", 250);
+                TrySetCol(ColumnarTable, w, "develop_l", 1435);
+                TrySetCol(ColumnarTable, w, "develop_w", 550);
+            });
+        }
+
+        if (IsReadOnly) IsReadOnly = false;
+        RowCountText = $"{ColumnarTable.RowCount:N0} 行 × {ColumnarTable.ColumnCount} 列";
+        SelectedRowIndex = ColumnarTable.RowCount - 1;
+        Status = $"已在列式表末尾新增一行 {newOrderNo}（左侧绿色未保存标记，共 {SheetController.ChangedRowCount} 项待写库），点击「保存写库」即可 INSERT 到 SQLite。";
+    }
+
+    private static void TrySetCol(ColumnarSheetTable table, ColumnarRowWriter writer, string colName, object? value)
+    {
+        int col = table.FindColumn(colName);
+        if (col >= 0) writer[col] = value;
+    }
+
+    private bool CanDeleteSelected(object? parameter)
+    {
+        if (IsBusy || ColumnarTable is null) return false;
+        return ResolveSelectedRowIndices(parameter).Count > 0;
+    }
+
+    private void DeleteSelected(object? parameter)
+    {
+        if (IsBusy || ColumnarTable is null) return;
+        var indices = ResolveSelectedRowIndices(parameter);
+        if (indices.Count == 0) return;
+
+        int deleted;
+        if (indices.Count == 1)
+        {
+            int idx = indices.First();
+            ColumnarTable.RemoveRowAt(idx);
+            deleted = 1;
+        }
+        else
+        {
+            deleted = ColumnarTable.Where(r => indices.Contains(r.RowIndex)).Delete();
+        }
+
+        RowCountText = $"{ColumnarTable.RowCount:N0} 行 × {ColumnarTable.ColumnCount} 列";
+        Status = $"已从列式表删除 {deleted:N0} 行（共 {SheetController.ChangedRowCount:N0} 项待写库）；点击「保存写库」将从 SQLite 删除，点击「放弃修改」可瞬间按原位还原！";
+    }
+
+    private HashSet<int> ResolveSelectedRowIndices(object? parameter)
+    {
+        var indices = new HashSet<int>();
+        void TryCollect(object? candidate)
+        {
+            if (candidate is ColumnarSheetTable.RowRef rf && rf.IsValid)
+                indices.Add(rf.RowIndex);
+            else if (candidate is System.Collections.IEnumerable seq and not string)
+            {
+                foreach (object? item in seq)
+                {
+                    if (item is ColumnarSheetTable.RowRef r && r.IsValid)
+                        indices.Add(r.RowIndex);
+                }
+            }
+        }
+
+        TryCollect(parameter);
+        if (indices.Count == 0)
+            TryCollect(SelectedRows);
+        return indices;
+    }
+
     private void DiscardChanges()
     {
         SheetController.RejectChanges();
-        Status = "已放弃列式表全部未保存修改，所有修改格已瞬间还原为原始值。";
+        if (ColumnarTable is not null)
+            RowCountText = $"{ColumnarTable.RowCount:N0} 行 × {ColumnarTable.ColumnCount} 列";
+        Status = "已放弃列式表全部未保存增删改，新增行已撤销、删除行已按原位还原、修改格已恢复原值。";
     }
 
     private async Task<long> PrepareMemoryBaselineAsync(CancellationToken token)

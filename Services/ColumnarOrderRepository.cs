@@ -234,6 +234,7 @@ public sealed class ColumnarOrderRepository
         conn.Open();
 
         var dbColMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var dbColSchemas = new List<(string Name, string Type, bool NotNull, bool HasDefault)>();
         using (var pragma = conn.CreateCommand())
         {
             pragma.CommandText = $"PRAGMA table_info(\"{TableName}\")";
@@ -241,18 +242,24 @@ public sealed class ColumnarOrderRepository
             while (reader.Read())
             {
                 string dbCol = reader.GetString(1);
+                string dbType = reader.IsDBNull(2) ? string.Empty : reader.GetString(2);
+                bool notNull = !reader.IsDBNull(3) && reader.GetInt32(3) != 0;
+                bool hasDefault = !reader.IsDBNull(4);
                 dbColMap[NormalizeIdentifier(dbCol)] = dbCol;
+                dbColSchemas.Add((dbCol, dbType, notNull, hasDefault));
             }
         }
 
         if (!dbColMap.TryGetValue(NormalizeIdentifier(nameof(CorrugatedOrder.OrderNo)), out string? dbKeyCol))
             throw new InvalidOperationException("数据库表缺少订单号主键列。");
 
+        string normalizedKeyName = NormalizeIdentifier(nameof(CorrugatedOrder.OrderNo));
+
         // 在列式表中定位主键列（同时兼容 OrderNo 与 order_no）
         int tableKeyCol = -1;
         for (int i = 0; i < table.ColumnNames.Count; i++)
         {
-            if (string.Equals(NormalizeIdentifier(table.ColumnNames[i]), NormalizeIdentifier(nameof(CorrugatedOrder.OrderNo)), StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(NormalizeIdentifier(table.ColumnNames[i]), normalizedKeyName, StringComparison.OrdinalIgnoreCase))
             {
                 tableKeyCol = i;
                 break;
@@ -263,6 +270,70 @@ public sealed class ColumnarOrderRepository
         int totalAffected = 0;
         using var tx = conn.BeginTransaction();
 
+        // 0. 插入新增行（同时兼容强类型 CorrugatedOrder 与无实体 ColumnarSheetTable.RowRef）
+        if (changes.Added.Count > 0)
+        {
+            var entityInsertCols = typeof(CorrugatedOrder)
+                .GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+                .Where(p => p.CanRead && dbColMap.ContainsKey(NormalizeIdentifier(p.Name)))
+                .Select(p => (Prop: p, DbCol: dbColMap[NormalizeIdentifier(p.Name)]))
+                .ToArray();
+
+            var tableColByNorm = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            for (int c = 0; c < table.ColumnNames.Count; c++)
+                tableColByNorm[NormalizeIdentifier(table.ColumnNames[c])] = c;
+
+            foreach (object addedItem in changes.Added)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                using var cmd = conn.CreateCommand();
+                cmd.Transaction = tx;
+
+                if (addedItem is CorrugatedOrder order)
+                {
+                    if (string.IsNullOrWhiteSpace(order.OrderNo)) continue;
+                    string colList = string.Join(", ", entityInsertCols.Select(c => $"\"{c.DbCol.Replace("\"", "\"\"")}\""));
+                    string paramList = string.Join(", ", entityInsertCols.Select((_, i) => $"@p{i}"));
+                    cmd.CommandText = $"INSERT INTO \"{TableName}\" ({colList}) VALUES ({paramList});";
+                    for (int i = 0; i < entityInsertCols.Length; i++)
+                        cmd.Parameters.AddWithValue($"@p{i}", ConvertToSqliteValue(entityInsertCols[i].Prop.GetValue(order)));
+                    totalAffected += cmd.ExecuteNonQuery();
+                }
+                else if (addedItem is ColumnarSheetTable.RowRef rowRef && rowRef.IsValid)
+                {
+                    object? keyValue = table.GetValue(rowRef.RowIndex, tableKeyCol);
+                    if (keyValue is null || string.IsNullOrWhiteSpace(keyValue.ToString())) continue;
+
+                    var colNames = new List<string>();
+                    var paramNames = new List<string>();
+                    int pIndex = 0;
+                    foreach (var schema in dbColSchemas)
+                    {
+                        string norm = NormalizeIdentifier(schema.Name);
+                        if (tableColByNorm.TryGetValue(norm, out int tableCol))
+                        {
+                            string pName = $"@p{pIndex++}";
+                            colNames.Add($"\"{schema.Name.Replace("\"", "\"\"")}\"");
+                            paramNames.Add(pName);
+                            cmd.Parameters.AddWithValue(pName, ConvertToSqliteValue(table.GetValue(rowRef.RowIndex, tableCol)));
+                        }
+                        else if (schema.NotNull && !schema.HasDefault)
+                        {
+                            string pName = $"@p{pIndex++}";
+                            colNames.Add($"\"{schema.Name.Replace("\"", "\"\"")}\"");
+                            paramNames.Add(pName);
+                            cmd.Parameters.AddWithValue(pName, DefaultValueForSqliteType(schema.Type));
+                        }
+                    }
+
+                    if (colNames.Count == 0) continue;
+                    cmd.CommandText = $"INSERT INTO \"{TableName}\" ({string.Join(", ", colNames)}) VALUES ({string.Join(", ", paramNames)});";
+                    totalAffected += cmd.ExecuteNonQuery();
+                }
+            }
+        }
+
+        // 1. 仅更新被修改行中实际改动的列
         foreach (var rowChange in changes.Modified)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -294,8 +365,46 @@ public sealed class ColumnarOrderRepository
             totalAffected += cmd.ExecuteNonQuery();
         }
 
+        // 2. 删除被移除的记录（同时兼容强类型 CorrugatedOrder 与无实体字典快照）
+        foreach (object deletedItem in changes.Deleted)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            object? keyValue = ExtractKeyValue(deletedItem, normalizedKeyName);
+            if (keyValue is null || string.IsNullOrWhiteSpace(keyValue.ToString()))
+                continue;
+
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = $"DELETE FROM \"{TableName}\" WHERE \"{dbKeyCol.Replace("\"", "\"\"")}\" = @key;";
+            cmd.Parameters.AddWithValue("@key", keyValue);
+            totalAffected += cmd.ExecuteNonQuery();
+        }
+
         tx.Commit();
         return totalAffected;
+    }
+
+    private static object? ExtractKeyValue(object item, string normalizedKeyName)
+    {
+        if (item is CorrugatedOrder order)
+            return order.OrderNo;
+        if (item is IDictionary<string, object?> dict)
+        {
+            foreach (var kv in dict)
+            {
+                if (string.Equals(NormalizeIdentifier(kv.Key), normalizedKeyName, StringComparison.OrdinalIgnoreCase))
+                    return kv.Value;
+            }
+        }
+        return null;
+    }
+
+    private static object DefaultValueForSqliteType(string sqliteType)
+    {
+        string upper = sqliteType.ToUpperInvariant();
+        if (upper.Contains("INT")) return 0;
+        if (upper.Contains("REAL") || upper.Contains("FLOA") || upper.Contains("DOUB") || upper.Contains("NUM")) return 0.0;
+        return string.Empty;
     }
 
     private static string NormalizeIdentifier(string name)

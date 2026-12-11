@@ -33,15 +33,21 @@
 
             <Button Style="{DynamicResource LightExcel.PrimaryButtonStyle}" Content="从 SQLite 加载（列式）"
                     Command="{Binding LoadCommand}" Padding="12,5" Margin="0,0,8,4" />
+            <Button Content="新增一行" Command="{Binding AddRowCommand}"
+                    ToolTip="调用 ColumnarSheetTable.AddRow 新增一行（兼容有实体与无实体模式，左侧显示绿色未保存标记，支持一键放弃回滚与保存 INSERT 写库）。"
+                    Padding="10,5" Margin="0,0,8,4" />
+            <Button Content="删除选中" Command="{Binding DeleteSelectedCommand}"
+                    ToolTip="删除当前选中的一行或多行（大表批量走并行压缩，自动追踪 Deleted 快照并支持按原位一键还原）。"
+                    Padding="10,5" Margin="0,0,8,4" />
             <Button Command="{Binding SaveChangesCommand}"
-                    ToolTip="使用 SheetController.GetChanges() 只将 200 万行列式表中真正改动的行与列通过单事务增量写回当前 SQLite 库（兼容全部 3 种加载模式）。"
+                    ToolTip="使用 SheetController.GetChanges() 将列式表中新增/修改/删除的行通过单事务增量写回当前 SQLite 库（兼容全部 3 种加载模式）。"
                     Padding="10,5" Margin="0,0,8,4">
                 <TextBlock>
                     <Run Text="保存写库" /><Run Text=" (" /><Run Text="{Binding SheetController.ChangedRowCount, Mode=OneWay}" /><Run Text=")" />
                 </TextBlock>
             </Button>
             <Button Content="放弃修改" Command="{Binding DiscardChangesCommand}"
-                    ToolTip="调用 SheetController.RejectChanges() 在内存中一键还原所有未保存修改，无需重新加载数据库。"
+                    ToolTip="调用 SheetController.RejectChanges() 在内存中一键还原所有未保存的新增/修改/删除，无需重新加载数据库。"
                     Padding="10,5" Margin="0,0,8,4" />
             <Button Content="取消" Command="{Binding CancelCommand}" Padding="9,5" Margin="0,0,8,4" />
             <Button Content="导出当前视图" Command="{Binding ExportCommand}"
@@ -102,6 +108,9 @@
                                      Controller="{Binding SheetController}"
                                      Theme="{Binding Theme}"
                                      IsReadOnly="{Binding IsReadOnly}"
+                                     SelectionMode="Extended"
+                                     SelectedItems="{Binding SelectedRows, Mode=OneWayToSource}"
+                                     SelectedIndex="{Binding SelectedRowIndex, Mode=TwoWay}"
                                      FrozenColumnCount="2"
                                      CornerRadius="9"
                                      ShowRowNumbers="True"
@@ -112,6 +121,13 @@
                                      CanUserReorderColumns="True"
                                      CanUserResizeColumns="True"
                                      CanUserOpenTableSettings="True">
+                <sheet:SpreadsheetVisual.RowContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="删除选中行（列式追踪）"
+                                  Command="{Binding DeleteSelectedCommand}"
+                                  CommandParameter="{sheet:SelectedRows}" />
+                    </ContextMenu>
+                </sheet:SpreadsheetVisual.RowContextMenu>
                 <sheet:SpreadsheetVisual.ColumnHeaderStyle>
                     <Style TargetType="DataGridColumnHeader">
                         <Setter Property="Height" Value="34" />
