@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using LightExcel.Models;
 using LightExcel.StandardWpf.Models;
 using Microsoft.Data.Sqlite;
@@ -200,6 +201,112 @@ public sealed class ColumnarOrderRepository
         sw.Stop();
         return new LoadResult(table, targetRows, table.ColumnCount, sw.ElapsedMilliseconds, workers, info.TotalRows, mode);
     }
+
+    /// <summary>
+    /// 将列式表变更追踪器收集的增量修改（仅变动行、仅变动列，兼容有实体/无实体全部 3 种加载模式）单事务写回 SQLite 数据库。
+    /// </summary>
+    public static Task<int> SaveChangesAsync(
+        string databasePath,
+        ColumnarSheetTable table,
+        SheetChangeSet changes,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(databasePath) || table is null || changes is null || !changes.HasChanges)
+            return Task.FromResult(0);
+
+        return Task.Run(() => SaveChangesCore(databasePath, table, changes, cancellationToken), cancellationToken);
+    }
+
+    private static int SaveChangesCore(
+        string databasePath,
+        ColumnarSheetTable table,
+        SheetChangeSet changes,
+        CancellationToken cancellationToken)
+    {
+        var writeConnStr = new SqliteConnectionStringBuilder
+        {
+            DataSource = databasePath,
+            Mode = SqliteOpenMode.ReadWrite,
+            Pooling = false
+        }.ToString();
+
+        using var conn = new SqliteConnection(writeConnStr);
+        conn.Open();
+
+        var dbColMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        using (var pragma = conn.CreateCommand())
+        {
+            pragma.CommandText = $"PRAGMA table_info(\"{TableName}\")";
+            using var reader = pragma.ExecuteReader();
+            while (reader.Read())
+            {
+                string dbCol = reader.GetString(1);
+                dbColMap[NormalizeIdentifier(dbCol)] = dbCol;
+            }
+        }
+
+        if (!dbColMap.TryGetValue(NormalizeIdentifier(nameof(CorrugatedOrder.OrderNo)), out string? dbKeyCol))
+            throw new InvalidOperationException("数据库表缺少订单号主键列。");
+
+        // 在列式表中定位主键列（同时兼容 OrderNo 与 order_no）
+        int tableKeyCol = -1;
+        for (int i = 0; i < table.ColumnNames.Count; i++)
+        {
+            if (string.Equals(NormalizeIdentifier(table.ColumnNames[i]), NormalizeIdentifier(nameof(CorrugatedOrder.OrderNo)), StringComparison.OrdinalIgnoreCase))
+            {
+                tableKeyCol = i;
+                break;
+            }
+        }
+        if (tableKeyCol < 0) tableKeyCol = 0;
+
+        int totalAffected = 0;
+        using var tx = conn.BeginTransaction();
+
+        foreach (var rowChange in changes.Modified)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (rowChange.SourceRowIndex < 0 || rowChange.SourceRowIndex >= table.RowCount || rowChange.ChangedFields.Count == 0)
+                continue;
+
+            object? keyValue = table.GetValue(rowChange.SourceRowIndex, tableKeyCol);
+            if (keyValue is null || string.IsNullOrWhiteSpace(keyValue.ToString()))
+                continue;
+
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+
+            var setClauses = new List<string>(rowChange.ChangedFields.Count);
+            int pIndex = 0;
+            foreach (var field in rowChange.ChangedFields)
+            {
+                if (!dbColMap.TryGetValue(NormalizeIdentifier(field.ColumnName), out string? dbCol))
+                    continue;
+                string paramName = $"@p{pIndex++}";
+                setClauses.Add($"\"{dbCol.Replace("\"", "\"\"")}\" = {paramName}");
+                cmd.Parameters.AddWithValue(paramName, ConvertToSqliteValue(field.NewValue));
+            }
+
+            if (setClauses.Count == 0) continue;
+
+            cmd.CommandText = $"UPDATE \"{TableName}\" SET {string.Join(", ", setClauses)} WHERE \"{dbKeyCol.Replace("\"", "\"\"")}\" = @key;";
+            cmd.Parameters.AddWithValue("@key", keyValue);
+            totalAffected += cmd.ExecuteNonQuery();
+        }
+
+        tx.Commit();
+        return totalAffected;
+    }
+
+    private static string NormalizeIdentifier(string name)
+        => name.Replace("_", string.Empty);
+
+    private static object ConvertToSqliteValue(object? value) => value switch
+    {
+        null or DBNull => DBNull.Value,
+        DateTime dt => dt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        _ => value
+    };
 
     private static string BuildReadOnlyConnectionString(string databasePath) =>
         new SqliteConnectionStringBuilder

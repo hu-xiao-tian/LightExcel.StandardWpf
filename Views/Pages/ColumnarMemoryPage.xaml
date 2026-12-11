@@ -33,14 +33,24 @@
 
             <Button Style="{DynamicResource LightExcel.PrimaryButtonStyle}" Content="从 SQLite 加载（列式）"
                     Command="{Binding LoadCommand}" Padding="12,5" Margin="0,0,8,4" />
+            <Button Command="{Binding SaveChangesCommand}"
+                    ToolTip="使用 SheetController.GetChanges() 只将 200 万行列式表中真正改动的行与列通过单事务增量写回当前 SQLite 库（兼容全部 3 种加载模式）。"
+                    Padding="10,5" Margin="0,0,8,4">
+                <TextBlock>
+                    <Run Text="保存写库" /><Run Text=" (" /><Run Text="{Binding SheetController.ChangedRowCount, Mode=OneWay}" /><Run Text=")" />
+                </TextBlock>
+            </Button>
+            <Button Content="放弃修改" Command="{Binding DiscardChangesCommand}"
+                    ToolTip="调用 SheetController.RejectChanges() 在内存中一键还原所有未保存修改，无需重新加载数据库。"
+                    Padding="10,5" Margin="0,0,8,4" />
             <Button Content="取消" Command="{Binding CancelCommand}" Padding="9,5" Margin="0,0,8,4" />
-            <Button Content="导出当前视图" Command="{Binding ExportCommand}" CommandParameter="{Binding ElementName=ColumnarSheet}"
+            <Button Content="导出当前视图" Command="{Binding ExportCommand}"
                     Padding="10,5" Margin="0,0,8,4" />
             <Button Content="列内存明细" Command="{Binding ShowMemoryReportCommand}" Padding="10,5" Margin="0,0,8,4" />
             <Button Content="清空释放内存" Command="{Binding ClearCommand}" Padding="10,5" Margin="0,0,12,4" />
 
             <CheckBox Style="{DynamicResource LightExcel.CheckBoxStyle}" Content="只读" IsChecked="{Binding IsReadOnly, Mode=TwoWay}"
-                      ToolTip="取消勾选可直接双击或 F2 编辑并 Ctrl+Z 撤销（仅修改内存，不改数据库）。" VerticalAlignment="Center" Margin="0,0,10,4" />
+                      ToolTip="取消勾选后可直接编辑/粘贴/拖拽填充并 Ctrl+Z 撤销（未保存格左上角带蓝标），点「保存写库」增量回写当前 SQLite 库。" VerticalAlignment="Center" Margin="0,0,10,4" />
             <CheckBox Style="{DynamicResource LightExcel.CheckBoxStyle}" Content="浅色主题" IsChecked="{Binding IsLightTheme, Mode=TwoWay}"
                       VerticalAlignment="Center" Margin="0,0,0,4" />
         </WrapPanel>
@@ -89,7 +99,7 @@
             <sheet:SpreadsheetVisual x:Name="ColumnarSheet"
                                      ItemsSource="{Binding ColumnarTable}"
                                      Columns="{Binding TableColumns}"
-                                     SummaryCalculator="{Binding ColumnarSummary}"
+                                     Controller="{Binding SheetController}"
                                      Theme="{Binding Theme}"
                                      IsReadOnly="{Binding IsReadOnly}"
                                      FrozenColumnCount="2"

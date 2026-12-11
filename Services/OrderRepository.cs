@@ -1,8 +1,10 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
+using LightExcel.Models;
 using LightExcel.StandardWpf.Models;
 using Microsoft.Data.Sqlite;
 
@@ -210,4 +212,102 @@ public sealed class OrderRepository
 
         return orders;
     }
+
+    /// <summary>
+    /// 将表格变更追踪器收集的增量修改（仅变动行、仅变动列）通过单事务精准写回 SQLite 数据库。
+    /// </summary>
+    public Task<int> SaveChangesAsync(
+        SheetChangeSet<CorrugatedOrder> changes,
+        CancellationToken cancellationToken = default)
+    {
+        if (changes is null || !changes.HasChanges)
+            return Task.FromResult(0);
+
+        return Task.Run(() => SaveChanges(changes, cancellationToken), cancellationToken);
+    }
+
+    private int SaveChanges(SheetChangeSet<CorrugatedOrder> changes, CancellationToken cancellationToken)
+    {
+        var writeConnStr = new SqliteConnectionStringBuilder
+        {
+            DataSource = DatabasePath,
+            Mode = SqliteOpenMode.ReadWrite
+        }.ToString();
+
+        using var connection = new SqliteConnection(writeConnStr);
+        connection.Open();
+
+        // 从表结构构建白名单：属性名（忽略大小写与下划线）→ 真实数据库列名，避免硬编码与 SQL 注入。
+        var colMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        using (var schemaCmd = connection.CreateCommand())
+        {
+            schemaCmd.CommandText = $"PRAGMA table_info(\"{TableName}\")";
+            using var reader = schemaCmd.ExecuteReader();
+            while (reader.Read())
+            {
+                string dbCol = reader.GetString(1);
+                colMap[NormalizeIdentifier(dbCol)] = dbCol;
+            }
+        }
+
+        if (!colMap.TryGetValue(NormalizeIdentifier(nameof(CorrugatedOrder.OrderNo)), out string? keyCol))
+            throw new InvalidOperationException("数据库表缺少订单号主键列。");
+
+        int totalAffected = 0;
+        using var tx = connection.BeginTransaction();
+
+        // 1. 仅更新被修改行中实际改动的字段
+        foreach (var rowChange in changes.Modified)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(rowChange.Item.OrderNo) || rowChange.ChangedFields.Count == 0)
+                continue;
+
+            using var cmd = connection.CreateCommand();
+            cmd.Transaction = tx;
+
+            var setClauses = new List<string>(rowChange.ChangedFields.Count);
+            int pIndex = 0;
+            foreach (var field in rowChange.ChangedFields)
+            {
+                if (!colMap.TryGetValue(NormalizeIdentifier(field.ColumnName), out string? dbCol))
+                    continue;
+                string paramName = $"@p{pIndex++}";
+                setClauses.Add($"\"{dbCol.Replace("\"", "\"\"")}\" = {paramName}");
+                cmd.Parameters.AddWithValue(paramName, ConvertToSqliteValue(field.NewValue));
+            }
+
+            if (setClauses.Count == 0) continue;
+
+            cmd.CommandText = $"UPDATE \"{TableName}\" SET {string.Join(", ", setClauses)} WHERE \"{keyCol.Replace("\"", "\"\"")}\" = @key;";
+            cmd.Parameters.AddWithValue("@key", rowChange.Item.OrderNo);
+            totalAffected += cmd.ExecuteNonQuery();
+        }
+
+        // 2. 删除被移除的记录
+        foreach (var deleted in changes.Deleted)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(deleted.OrderNo)) continue;
+
+            using var cmd = connection.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = $"DELETE FROM \"{TableName}\" WHERE \"{keyCol.Replace("\"", "\"\"")}\" = @key;";
+            cmd.Parameters.AddWithValue("@key", deleted.OrderNo);
+            totalAffected += cmd.ExecuteNonQuery();
+        }
+
+        tx.Commit();
+        return totalAffected;
+    }
+
+    private static string NormalizeIdentifier(string name)
+        => name.Replace("_", string.Empty);
+
+    private static object ConvertToSqliteValue(object? value) => value switch
+    {
+        null or DBNull => DBNull.Value,
+        DateTime dt => dt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        _ => value
+    };
 }

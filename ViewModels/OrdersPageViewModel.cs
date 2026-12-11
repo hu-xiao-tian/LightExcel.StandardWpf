@@ -26,11 +26,10 @@ namespace LightExcel.StandardWpf.ViewModels;
 public sealed class OrdersPageViewModel : ObservableObject, IDisposable
 {
     /// <summary>
-    /// v3.1.98+ 强类型零装箱汇总计算器：绑定到 XAML 的 SummaryCalculator="{Binding OrdersSummary}"，
-    /// 具备完整 XAML/C# 智能提示、F12 跳转与零装箱后台聚合，筛选/排序/编辑后自动刷新底部汇总行。
+    /// v3.2.3+ 统一表格运行期数据操作中枢（与标准 ItemsSource、Columns 职责正交）：
+    /// 一处收拢汇总（SetSummary）、强类型流式合并（Merge）、变更追踪写库（TrackChanges/GetChanges/AcceptChanges/RejectChanges）与零控件导入导出（ExportViewAsync/ExportSourceAsync/ImportAsync）。
     /// </summary>
-    public SheetSummaryCalculator OrdersSummary { get; } =
-        SheetSummaryCalculator.Create(CalculateOrdersSummary);
+    public SheetController<CorrugatedOrder> OrderController { get; } =new SheetController<CorrugatedOrder> { TrackChanges = true }.SetSummary(CalculateOrdersSummary);
 
     private static OrderSummary? CalculateOrdersSummary(SheetViewContext view, CancellationToken token)
     {
@@ -73,11 +72,15 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
     // 命令的具体实现留在私有字段里，对外只暴露 ICommand
     private readonly AsyncRelayCommand _loadCommand;
     private readonly RelayCommand _clearCommand;
+    private readonly AsyncRelayCommand _saveChangesCommand;
+    private readonly RelayCommand _discardChangesCommand;
     private readonly AsyncRelayCommand _importCommand;
-    private readonly AsyncRelayCommand<SpreadsheetVisual> _exportCommand;
-    private readonly AsyncRelayCommand<SpreadsheetVisual> _exportMergedCommand;
+    private readonly AsyncRelayCommand _exportCommand;
+    private readonly AsyncRelayCommand _exportMergedCommand;
     private readonly AsyncRelayCommand _exportSourceCommand;
 
+    public ICommand SaveChangesCommand => _saveChangesCommand;
+    public ICommand DiscardChangesCommand => _discardChangesCommand;
     public ICommand ImportCommand => _importCommand;
     public ICommand ExportCommand => _exportCommand;
     public ICommand ExportMergedCommand => _exportMergedCommand;
@@ -112,15 +115,6 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
     public ICommand HandPrintReceipt => _handPrintReceiptCommand;
     public ICommand BatchPrintReceipt => _batchPrintReceiptCommand;
 
-    private SheetCellMergeRules? _mergeRules;
-
-    /// <summary>MVVM 绑定的单元格合并规则（绑定到 XAML 的 CellMergeRules="{Binding MergeRules}"，设为 null 即清除）。</summary>
-    public SheetCellMergeRules? MergeRules
-    {
-        get => _mergeRules;
-        set => SetProperty(ref _mergeRules, value);
-    }
-
     private void ApplyComputedMerge()
     {
         if (SourceOrders is not { Count: > 0 })
@@ -128,7 +122,7 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
             Status = "请先加载数据库订单后再演示代码合并。";
             return;
         }
-        MergeRules = SheetCellMergeRules.Create<CorrugatedOrder>(m => m
+        OrderController.Merge(m => m
             // 1. 按同「优先级」相邻合并：全程 o => o.字段 强类型智能提示，同时展示原值合并、自定义单数统计与展开长/宽实时求和
             .WhenSame(o => o.Priority, g => g
                 .Merge(o => o.Priority)
@@ -149,7 +143,7 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
             Status = "请先加载数据库订单后再演示二维 Grid 合并。";
             return;
         }
-        MergeRules = SheetCellMergeRules.Create<CorrugatedOrder>(m => m
+        OrderController.Merge(m => m
             // 演示跨多行 × 多列的定点大块合并（高优占坑，全程强类型属性表达式智能提示）
             .Merge(startRow: 0, rowCount: 3, o => o.CustCode, o => o.CustName)
             .Merge(startRow: 4, rowCount: 2, o => o.Product, o => o.BoxType)
@@ -163,7 +157,7 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
 
     private void ClearMergeRules()
     {
-        MergeRules = null;
+        OrderController.ClearMerges();
         Status = "已清除合并规则。";
     }
 
@@ -216,8 +210,7 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
         IsLoading = true;
         try
         {
-            if (await SpreadsheetFiles.ImportAsync<CorrugatedOrder>(
-                OrderColumns, importedOrders => SourceOrders = importedOrders, cancellationToken: _lifetime.Token))
+            if (await OrderController.ImportAsync(importedOrders => SourceOrders = importedOrders, cancellationToken: _lifetime.Token))
                 Status = $"已导入 {SourceOrders?.Count ?? 0:N0} 条源数据。";
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
@@ -234,29 +227,27 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
         set => SetProperty(ref _exportStyleMode, value);
     }
 
-    private Task ExportViewAsync(SpreadsheetVisual? currentViewSheet, bool includeMerges)
+    private Task ExportViewAsync(bool includeMerges)
     {
-        if (currentViewSheet is null || !CanClear()) return Task.CompletedTask;
+        if (!CanClear()) return Task.CompletedTask;
 
-        return ExportFileAsync(async token =>
+        return ExportFileAsync(token =>
         {
-            await currentViewSheet.FilterWhenIdle.WaitAsync(token);
             var options = new FileExportOptions
             {
                 StyleMode = ExportStyleMode,
                 CellMergeMode = includeMerges ? CellMergeExportMode.CurrentView : CellMergeExportMode.Flat
             };
-            return await currentViewSheet.ExportAsync(options, token);
+            return OrderController.ExportViewAsync(options, token);
         }, includeMerges ? "当前合并视图已导出。" : "当前视图已导出。");
     }
 
     private Task ExportSourceAsync()
     {
-        if (SourceOrders is not { } sourceOrders || IsLoading) return Task.CompletedTask;
+        if (SourceOrders is null || IsLoading) return Task.CompletedTask;
 
         return ExportFileAsync(
-            token => SpreadsheetFiles.ExportAsync(OrderColumns, sourceOrders,
-                new FileExportOptions { StyleMode = ExportStyleMode }, cancellationToken: token),
+            token => OrderController.ExportSourceAsync(new FileExportOptions { StyleMode = ExportStyleMode }, token),
             "全部源数据已导出。");
     }
 
@@ -361,9 +352,16 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
         OrderColumns = columns ?? CompactColumns;
         _loadCommand = new AsyncRelayCommand(LoadAsync, CanLoad);
         _clearCommand = new RelayCommand(Clear, CanClear);
+        _saveChangesCommand = new AsyncRelayCommand(SaveChangesAsync, CanSaveOrDiscard);
+        _discardChangesCommand = new RelayCommand(DiscardChanges, CanSaveOrDiscard);
         _importCommand = new AsyncRelayCommand(ImportAsync, CanLoad);
-        _exportCommand = new AsyncRelayCommand<SpreadsheetVisual>(sheet => ExportViewAsync(sheet, false), sheet => sheet is not null && CanClear());
-        _exportMergedCommand = new AsyncRelayCommand<SpreadsheetVisual>(sheet => ExportViewAsync(sheet, true), sheet => sheet is not null && CanClear());
+        OrderController.ChangesChanged += (_, _) =>
+        {
+            _saveChangesCommand.NotifyCanExecuteChanged();
+            _discardChangesCommand.NotifyCanExecuteChanged();
+        };
+        _exportCommand = new AsyncRelayCommand(() => ExportViewAsync(false), CanClear);
+        _exportMergedCommand = new AsyncRelayCommand(() => ExportViewAsync(true), CanClear);
         _exportSourceCommand = new AsyncRelayCommand(ExportSourceAsync, CanClear);
         _readSelectedOrdersCommand = new RelayCommand(ReadSelectedOrders);
         _applyComputedMergeCommand = new RelayCommand(ApplyComputedMerge);
@@ -445,6 +443,8 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
 
             _loadCommand.NotifyCanExecuteChanged();
             _clearCommand.NotifyCanExecuteChanged();
+            _saveChangesCommand.NotifyCanExecuteChanged();
+            _discardChangesCommand.NotifyCanExecuteChanged();
             _importCommand.NotifyCanExecuteChanged();
             _exportCommand.NotifyCanExecuteChanged();
             _exportMergedCommand.NotifyCanExecuteChanged();
@@ -513,6 +513,37 @@ public sealed class OrdersPageViewModel : ObservableObject, IDisposable
     private bool CanLoad() => !IsLoading;
 
     private bool CanClear() => SourceOrders is not null && !IsLoading;
+
+    private bool CanSaveOrDiscard() => !IsLoading && OrderController.HasChanges;
+
+    private async Task SaveChangesAsync()
+    {
+        var diff = OrderController.GetChanges();
+        if (!diff.HasChanges) return;
+
+        IsLoading = true;
+        try
+        {
+            int affected = await _repository.SaveChangesAsync(diff, _lifetime.Token);
+            OrderController.AcceptChanges();
+            Status = $"已将 {diff.Modified.Count} 行修改（{diff.Deleted.Count} 行删除，影响 {affected} 条记录）增量写回 SQLite 数据库。";
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Status = "写回数据库失败：" + ex.Message;
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private void DiscardChanges()
+    {
+        OrderController.RejectChanges();
+        Status = "已放弃全部未保存修改，内存数据已还原为原始值。";
+    }
 
     public void Dispose() => _lifetime.Cancel();
 }

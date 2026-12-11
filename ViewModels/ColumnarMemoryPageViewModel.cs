@@ -52,6 +52,7 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
     private LoadModeOption _selectedLoadMode;
     private ColumnarSheetTable? _columnarTable;
     private SheetColumnCollection? _tableColumns;
+    private string? _loadedDbPath;
     private bool _isBusy;
     private bool _isReadOnly = true;
     private bool _isLightTheme;
@@ -129,6 +130,8 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
                 _clearCommand.NotifyCanExecuteChanged();
                 _exportCommand.NotifyCanExecuteChanged();
                 _showMemoryReportCommand.NotifyCanExecuteChanged();
+                _saveChangesCommand.NotifyCanExecuteChanged();
+                _discardChangesCommand.NotifyCanExecuteChanged();
             }
         }
     }
@@ -152,6 +155,8 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
                 _clearCommand.NotifyCanExecuteChanged();
                 _exportCommand.NotifyCanExecuteChanged();
                 _showMemoryReportCommand.NotifyCanExecuteChanged();
+                _saveChangesCommand.NotifyCanExecuteChanged();
+                _discardChangesCommand.NotifyCanExecuteChanged();
             }
         }
     }
@@ -183,7 +188,14 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
     private readonly RelayCommand _browseDbCommand;
     private readonly RelayCommand _clearCommand;
     private readonly RelayCommand _showMemoryReportCommand;
-    private readonly AsyncRelayCommand<SpreadsheetVisual?> _exportCommand;
+    private readonly AsyncRelayCommand _exportCommand;
+    private readonly AsyncRelayCommand _saveChangesCommand;
+    private readonly RelayCommand _discardChangesCommand;
+
+    /// <summary>统一运行期数据操作中枢（非泛型版，兼容有实体/无实体全部 3 种列式加载模式）：统一管理汇总、增量追踪写库与零控件导出。</summary>
+    public SheetController SheetController { get; } =
+        new SheetController { TrackChanges = true }
+            .SetSummary(CalculateColumnarSummary);
 
     public ICommand LoadCommand => _loadCommand;
     public ICommand CancelCommand => _cancelCommand;
@@ -191,6 +203,8 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
     public ICommand ClearCommand => _clearCommand;
     public ICommand ShowMemoryReportCommand => _showMemoryReportCommand;
     public ICommand ExportCommand => _exportCommand;
+    public ICommand SaveChangesCommand => _saveChangesCommand;
+    public ICommand DiscardChangesCommand => _discardChangesCommand;
 
     public ColumnarMemoryPageViewModel(IEnumerable<string> initialDbPaths)
     {
@@ -203,7 +217,14 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
         _browseDbCommand = new RelayCommand(BrowseDatabase, () => !IsBusy);
         _clearCommand = new RelayCommand(Clear, () => !IsBusy && ColumnarTable is not null);
         _showMemoryReportCommand = new RelayCommand(ShowMemoryReport, () => !IsBusy && ColumnarTable is not null);
-        _exportCommand = new AsyncRelayCommand<SpreadsheetVisual?>(ExportAsync, _ => !IsBusy && ColumnarTable is not null);
+        _exportCommand = new AsyncRelayCommand(ExportAsync, () => !IsBusy && ColumnarTable is not null);
+        _saveChangesCommand = new AsyncRelayCommand(SaveChangesToSqliteAsync, () => !IsBusy && ColumnarTable is not null && !string.IsNullOrEmpty(_loadedDbPath) && SheetController.HasChanges);
+        _discardChangesCommand = new RelayCommand(DiscardChanges, () => !IsBusy && ColumnarTable is not null && SheetController.HasChanges);
+        SheetController.ChangesChanged += (_, _) =>
+        {
+            _saveChangesCommand.NotifyCanExecuteChanged();
+            _discardChangesCommand.NotifyCanExecuteChanged();
+        };
 
         foreach (string path in initialDbPaths.Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -280,6 +301,7 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
             TableColumns = loadMode == ColumnarOrderRepository.ColumnarLoadMode.SchemalessReader
                 ? null
                 : (colCount == 100 ? FullOrderHeaders.Create() : Create20ColumnDefinitions());
+            _loadedDbPath = dbPath;
             ColumnarTable = result.Table;
             await UpdateLoadMetricsAsync(result, dbPath, heapBefore, token);
         }
@@ -347,6 +369,39 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
     {
         _loadCts?.Cancel();
         Status = "正在取消数据库读取…";
+    }
+
+    private async Task SaveChangesToSqliteAsync()
+    {
+        if (IsBusy || ColumnarTable is null || string.IsNullOrEmpty(_loadedDbPath) || !SheetController.HasChanges)
+            return;
+
+        var diff = SheetController.GetChanges();
+        if (!diff.HasChanges) return;
+
+        IsBusy = true;
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            int affected = await ColumnarOrderRepository.SaveChangesAsync(_loadedDbPath, ColumnarTable, diff);
+            sw.Stop();
+            SheetController.AcceptChanges();
+            Status = $"已将列式表中 {diff.Modified.Count:N0} 行改动（影响 {affected:N0} 条 SQLite 记录）增量写回 {Path.GetFileName(_loadedDbPath)}，耗时 {sw.ElapsedMilliseconds} ms。";
+        }
+        catch (Exception ex)
+        {
+            Status = $"列式表写回 SQLite 失败：{ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private void DiscardChanges()
+    {
+        SheetController.RejectChanges();
+        Status = "已放弃列式表全部未保存修改，所有修改格已瞬间还原为原始值。";
     }
 
     private async Task<long> PrepareMemoryBaselineAsync(CancellationToken token)
@@ -449,17 +504,16 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
         RefreshMemoryMetrics();
     }
 
-    private async Task ExportAsync(SpreadsheetVisual? sheet)
+    private async Task ExportAsync()
     {
-        if (sheet is null || ColumnarTable is null) return;
+        if (ColumnarTable is null) return;
         IsBusy = true;
         Status = "正在导出当前列式表视图（超 20 万行自动走极速纯数据模式，超 104.8 万行自动多 Sheet 拆分）…";
         try
         {
-            await sheet.FilterWhenIdle;
-            var styleMode = sheet.DataRowCount > 200_000 ? XlsxStyleMode.None : XlsxStyleMode.LightPrint;
-            if (await sheet.ExportAsync(new FileExportOptions { StyleMode = styleMode }))
-                Status = $"已导出 {sheet.DataRowCount:N0} 行（样式模式={styleMode}）。";
+            var styleMode = ColumnarTable.RowCount > 200_000 ? XlsxStyleMode.None : XlsxStyleMode.LightPrint;
+            if (await SheetController.ExportViewAsync(new FileExportOptions { StyleMode = styleMode }))
+                Status = $"已导出当前列式表视图（样式模式={styleMode}）。";
             else
                 Status = "已取消导出。";
         }
@@ -511,13 +565,6 @@ public sealed class ColumnarMemoryPageViewModel : ObservableObject, IDisposable
             .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.BoardThickness), Header = "纸板厚度(mm)", Width = 108, StringFormat = "{0:0.##}", HorizontalContentAlignment = HorizontalAlignment.Right })
             .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.DevelopL), Header = "展开长(mm)", Width = 104, HorizontalContentAlignment = HorizontalAlignment.Right })
             .Add(new SheetColumn { BindingPath = nameof(CorrugatedOrder.DevelopW), Header = "展开宽(mm)", Width = 104, HorizontalContentAlignment = HorizontalAlignment.Right }));
-
-    /// <summary>
-    /// v3.1.98+ 列式零装箱汇总计算器：绑定到 XAML 的 SummaryCalculator="{Binding ColumnarSummary}"，
-    /// 200 万行 ColumnarSheetTable 后台直接扫类型数组（0 装箱、0 实体分配）。
-    /// </summary>
-    public SheetSummaryCalculator ColumnarSummary { get; } =
-        SheetSummaryCalculator.Create(CalculateColumnarSummary);
 
     private static OrderSummary? CalculateColumnarSummary(SheetViewContext view, CancellationToken token)
     {

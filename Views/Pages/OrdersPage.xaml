@@ -15,13 +15,23 @@
         <!-- 第一行：数据加载与文件导入导出 -->
         <WrapPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
             <Button Style="{DynamicResource LightExcel.PrimaryButtonStyle}" Content="加载数据库订单" Command="{Binding LoadCommand}" Padding="12,5" Margin="0,0,8,4" />
+            <Button Style="{DynamicResource LightExcel.ButtonStyle}" Command="{Binding SaveChangesCommand}"
+                    ToolTip="使用 OrderController.GetChanges() 将已改动的行与字段通过事务增量写回 SQLite 数据库。"
+                    Padding="10,5" Margin="0,0,8,4">
+                <TextBlock>
+                    <Run Text="保存写库" /><Run Text=" (" /><Run Text="{Binding OrderController.ChangedRowCount, Mode=OneWay}" /><Run Text=")" />
+                </TextBlock>
+            </Button>
+            <Button Style="{DynamicResource LightExcel.ButtonStyle}" Content="放弃修改" Command="{Binding DiscardChangesCommand}"
+                    ToolTip="调用 OrderController.RejectChanges() 在内存中一键还原所有未保存修改，无需重查数据库。"
+                    Padding="10,5" Margin="0,0,12,4" />
             <Button Style="{DynamicResource LightExcel.ButtonStyle}" Content="清空" Command="{Binding ClearCommand}" Padding="10,5" Margin="0,0,12,4" />
             <Button Content="导入 Excel" Command="{Binding ImportCommand}"
                     ToolTip="用文件中的全部订单替换源数据，保留当前筛选条件。"
                     Padding="10,5" Margin="0,0,8,4" />
             <Button Content="导出当前视图" Command="{Binding ExportCommand}"
-                    ToolTip="将当前筛选结果按表格顺序导出为 Excel（默认平铺全数据不合并，按所选样式还原）。"
-                    CommandParameter="{Binding ElementName=Sheet}" Padding="10,5" Margin="0,0,8,4" />
+                    ToolTip="通过 OrderController.ExportViewAsync() 将当前筛选结果按表格顺序导出为 Excel（纯 MVVM，不传控件）。"
+                    Padding="10,5" Margin="0,0,8,4" />
             <Button Content="导出全部源数据" Command="{Binding ExportSourceCommand}"
                     ToolTip="按原始集合顺序导出所有已加载或导入的订单。"
                     Padding="10,5" Margin="0,0,8,4" />
@@ -90,7 +100,7 @@
             <Button Content="清除代码合并" Command="{Binding ClearMergeRulesCommand}"
                     ToolTip="将 CellMergeRules 设为 null，清除合并规则。"
                     Padding="10,5" Margin="0,0,8,4" />
-            <Button Content="导出合并视图" Command="{Binding ExportMergedCommand}" CommandParameter="{Binding ElementName=Sheet}" Padding="10,5" Margin="0,0,0,4">
+            <Button Content="导出合并视图" Command="{Binding ExportMergedCommand}" Padding="10,5" Margin="0,0,0,4">
                 <Button.Style>
                     <Style TargetType="Button" BasedOn="{StaticResource LightExcel.ButtonStyle}">
                         <Style.Triggers>
@@ -133,14 +143,15 @@
                     </Style>
                 </TextBlock.Style>
             </TextBlock>
-            <TextBlock Foreground="{DynamicResource LightExcel.Muted}" Text="Ctrl＋单击跳选，Shift 连选；关闭“允许多选行”恢复单选。表格左侧两列已固定，可横向滚动查看。只读列可复制，不能编辑或粘贴；编辑仅修改内存，不自动保存数据库。" />
+            <TextBlock Foreground="{DynamicResource LightExcel.Muted}" Text="Ctrl＋单击跳选，Shift 连选；取消“只读·整行”后可编辑/粘贴/填充（未保存格左上角带蓝标），点「保存写库」精准增量回写 SQLite，点「放弃修改」内存一键还原。" />
         </StackPanel>
 
         <Border Background="{DynamicResource LightExcel.Surface}" BorderBrush="{DynamicResource LightExcel.Border}" BorderThickness="1" CornerRadius="10" Padding="1">
-            <sheet:SpreadsheetVisual  WheelMovesSelection="True" CanUserCopyPaste="False"  CanUserHideColumns="True" CanUserOpenTableSettings="True" x:Name="Sheet" SaveTableSettings="True" ItemsSource="{Binding SourceOrders}" Columns="{Binding OrderColumns}"
+            <sheet:SpreadsheetVisual  WheelMovesSelection="True" CanUserCopyPaste="False"  CanUserHideColumns="True" CanUserOpenTableSettings="True" x:Name="Sheet" SaveTableSettings="True"
+                                     ItemsSource="{Binding SourceOrders}"
+                                     Columns="{Binding OrderColumns}"
+                                     Controller="{Binding OrderController}"
                                      Items="{Binding ViewOrders, Mode=OneWayToSource}"
-                                     SummaryCalculator="{Binding OrdersSummary}"
-                                     CellMergeRules="{Binding MergeRules}"
                                      SelectionMode="Extended" SelectedItems="{Binding SelectedOrders, Mode=OneWayToSource}"
                                      SelectedItem="{Binding SelectedOrder}" SelectedIndex="{Binding SelectedOrderIndex}" IsReadOnly="True"
                                       CornerRadius="9"  CanUserSortColumns="True"
@@ -149,8 +160,7 @@
                     <ContextMenu>
                         <MenuItem Header="重命名列" Command="{Binding RenameColumn}"
                                   CommandParameter="{Binding PlacementTarget.RightClickedColumn, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                        <MenuItem Header="导出当前视图" Command="{Binding ExportCommand}"
-                                  CommandParameter="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                        <MenuItem Header="导出当前视图" Command="{Binding ExportCommand}" />
                     </ContextMenu>
                 </sheet:SpreadsheetVisual.ColumnHeaderContextMenu>
                 <sheet:SpreadsheetVisual.RowContextMenu>

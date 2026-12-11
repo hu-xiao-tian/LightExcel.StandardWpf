@@ -1,668 +1,337 @@
-# LightExcel · 面向千万行大数据业务的 WPF 表格控件（完整接入指南）
+# LightExcel 3.2.4 开发与使用手册
 
-LightExcel 是基于 WPF `DrawingVisual` 自主绘制引擎打造的桌面大数据表格控件，适合订单工作台、生产排程、库存明细、财务报表等需要同时兼顾**超大数据量、多级复杂表头、实时编辑、灵活多行多列合并计算与流畅交互**的 WPF 业务应用。
+**LightExcel** 是面向工业软件、MES/ERP、报表与大数据桌面端的高性能 WPF 电子表格控件，基于原生 `DrawingVisual` 虚拟化渲染内核打造，支持 **`.NET 8 / 9 / 10+` 与 `.NET Framework 4.8` 双框架**，提供贴近 WPF `DataGrid` 的开发体验，同时具备百万～千万级流畅滚动、零装箱列式存储、多级表头、强类型公式合并、增量写回数据库与 1:1 Excel 导入导出能力。
 
-- **上手门槛低**：一个 `<sheet:SpreadsheetVisual>` 自带滚动条、多级表头、表头筛选菜单、排序、Ctrl+F 查找、底部汇总行、编辑与撤销，**无需手写滚动条、绘制回调或资源释放 boilerplate**。
-- **性能强悍**：常规对象集合 / `ObservableCollection<T>` / `DataTable.DefaultView` 支持 **500 万行以内**全功能实时增删改与撤销；内置自适应零 GC 列式表 `ColumnarSheetTable` 支持一行直读任意 `IDataReader` 与纯 LINQ 风格增删改查，**200 万行 × 100 列（2 亿格）仅占 ~427 MB、0 GC 对象引用**，**1000 万行 × 20 列**内存压在 **1 GiB 以内**，滚动 **400+ FPS**。
-- **开箱兼容**：同时提供 **`net8.0-windows`** 与 **`net48`**（.NET Framework 4.8）双目标 `AnyCPU` 程序集（当前最新 **`v3.2.1`**），NuGet 按宿主自动选包，直接兼容 `AnyCPU` / `x64` / `ARM64` 项目（百万行以上建议 64 位进程）。
-- **v3.2.1 现代架构特性**：**统一 `Columns`（单/多级表头）+ 全量精准命名规范化 + 满血智能提示与纯 MVVM 绑定体系**（汇总支持 MVVM `SummaryCalculator="{Binding ...}"` 与 Code-Behind `SummaryRequested`；合并规则支持 MVVM `CellMergeRules="{Binding ...}"` + `SheetCellMergeRules.Create<T>(...)` 与全量 `o => o.字段` 强类型属性表达式重载；主键列支持 `SheetColumn.IsRowKey` 免手写 `MergeKeyPath`；全量属性、方法与事件 XML 中文注释完整保留到 NuGet 包内；`ItemsSource` 统一兼容集合/列式表/分页 `ISheetDataSource`；`SelectionMode` 统一多选；`Items` 单一视图集合；`TableSettings` + `SaveTableSettings`/`SettingsKey`；`IsFilterIndexEnabled`；`IsAutoMergeEnabled` + `CanUserMergeCells`）；全链路列式零装箱与自动物化、25× Win32 极速复制、`{sheet:SelectedRow}`/`{sheet:SelectedRows}`、全局主题切换、首帧零延迟记忆恢复与最小化零白屏回显。
+`LightExcel.StandardWpf` 是 `LightExcel.Core` 和 `LightExcel.DataExchange` 的 WPF 演示项目。运行演示需要 Windows x64 和 .NET 10 SDK。
 
-> **🚀 官方完整开源演示项目（强烈推荐先跑一遍，1 分钟直观体验全部核心能力与源码写法）**
->
-> GitHub 地址：[https://github.com/hu-xiao-tian/LightExcel.StandardWpf](https://github.com/hu-xiao-tian/LightExcel.StandardWpf)
->
-> ```powershell
-> git clone https://github.com/hu-xiao-tian/LightExcel.StandardWpf.git
-> cd LightExcel.StandardWpf
-> dotnet build -c Release
-> ```
->
-> 运行演示需要 Windows x64 和 .NET 10 SDK。构建后，在 `bin/Release/net10.0-windows/` 下新建 `data` 目录。
-> - 下载并解压基础示例库，将 `corrugated.db` 放入 `data`。[下载基础示例库](https://github.com/hu-xiao-tian/LightExcel.StandardWpf/releases/download/test-data-corrugated-2m/corrugated.zip)
-> - 如需运行 200 万行演示，将压测库解压得到的 `corrugated-2m.db` 也放入 `data`。[下载 200 万行压测库](https://github.com/hu-xiao-tian/LightExcel.StandardWpf/releases/download/test-data-corrugated-2m/corrugated-2m.zip)
-> - 启动 `bin/Release/net10.0-windows/LightExcel.StandardWpf.exe`。
->
-> 演示项目内置 5 个实战演示页，所有核心能力均有实时开关与完整 MVVM 源码可直接照搬：
-> - **订单表格 · 三级表头**：20 列三级表头 + 10 万行实战、全功能开关（只读整行 / 禁止选中 / 多选 / 复制粘贴 / 排序 / 筛选 / 列设置 / 拖列 / 调宽 / 行号 / Ctrl+F / 冻结列 / 深浅色主题）、代码流式合并求和与二维 Grid 矩形合并、自动跟随主题的标准右键菜单、XLSX（含样式与嵌图）/ CSV 导入导出。
-> - **全字段订单 · 100 列**：复用同一页面代码承载 100 列 × 200 万行宽表大数据集。
-> - **LRU 分页 · 千万行**：`PagedSheetDataSource` 千万级超大数据按需分页与双向极速滚动演示。
-> - **星号列宽 · 格内控件**：`Width="*"` 自适应无多余横向滚动条、`IsSelectionEnabled="False"` 禁止选中、全部零开销格内控件（文本 / 按钮 / 下拉选择 / 日期选择 / 勾选框 / 滑动开关 / 进度条 / 异步图片 / 自定义模板）与实时动态汇总行、XLSX 样式/控件/嵌图完整回环。
-> - **列式纯内存 · 200万库**：`ColumnarSheetTable` 一行直读 1.42 GB SQLite（200 万行 × 100 列 = 2 亿格仅占 **~427 MB**、0 GC 对象引用），演示自适应零 GC 压缩、2 ms 表头筛选联动搜索与纯 LINQ 风格增删改查。
+1. 在 Visual Studio 打开 `LightExcel.StandardWpf.slnx`，生成项目。也可在仓库根目录运行 `dotnet build -c Release`。
+2. 下载并解压基础示例库，将 `corrugated.db` 放入 `LightExcel.StandardWpf.exe` 同级的 `data` 文件夹。[下载基础示例库](https://github.com/hu-xiao-tian/LightExcel.StandardWpf/releases/download/test-data-corrugated-2m/corrugated.zip)
+3. 如需运行 200 万行演示，将解压得到的 `corrugated-2m.db` 也放入该文件夹。[下载 200 万行压测库](https://github.com/hu-xiao-tian/LightExcel.StandardWpf/releases/download/test-data-corrugated-2m/corrugated-2m.zip)
+4. 启动 `LightExcel.StandardWpf.exe`。
+
+- **技术联系**：`2285161881@qq.com`
 
 ---
 
 ## 目录
 
-1. [安装](#1-安装)
-2. [3 分钟跑通第一个完整示例（直接复制运行）](#2-3-分钟跑通第一个完整示例直接复制运行)
-3. [常用属性与默认值速查表](#3-常用属性与默认值速查表)
-4. [多级表头、列格式与冻结列](#4-多级表头列格式与冻结列)
-5. [排序、表头筛选、代码筛选、查找与底部实时汇总行](#5-排序表头筛选代码筛选查找与底部实时汇总行)
-6. [整行条件着色（RowStyle）与单列条件着色（ColumnStyles）](#6-整行条件着色rowstyle与单列条件着色columnstyles)
-7. [编辑、整行多选、复制粘贴与撤销重做](#7-编辑整行多选复制粘贴与撤销重做)
-8. [数据区合并全指南（自动合并 / 多行多列代码合并 / 二维 Grid / 加减乘除计算）](#8-数据区合并全指南自动合并--多行多列代码合并--二维-grid--加减乘除计算)
-9. [内置「表格设置...」、列管理与布局记忆](#9-内置表格设置列管理与布局记忆)
-10. [Excel (.xlsx) 与 CSV 高速导入导出](#10-excel-xlsx-与-csv-高速导入导出)
-11. [列式纯内存表：自适应零 GC 压缩与 LINQ 风格增删改查（ColumnarSheetTable）](#11-列式纯内存表自适应零-gc-压缩与-linq-风格增删改查columnarsheettable)
-12. [千万～亿级超大数据 LRU 按需分页（PagedSheetDataSource）与三档选型](#12-千万亿级超大数据-lru-按需分页pagedsheetdatasource与三档选型)
-13. [实测性能与常见问题 FAQ](#13-实测性能与常见问题-faq)
-14. [问题反馈与授权](#14-问题反馈与授权)
+- [核心设计架构：三层正交分工](#核心设计架构三层正交分工)
+- [第 1 章：安装、环境要求与快速上手](#第-1-章安装环境要求与快速上手)
+- [第 2 章：数据源接入选型（`ItemsSource` 统一入口）](#第-2-章数据源接入选型itemssource-统一入口)
+- [第 3 章：统一列与多级表头系统（`Columns`）](#第-3-章统一列与多级表头系统columns)
+- [第 4 章：内置零开销格内控件列与自定义模板](#第-4-章内置零开销格内控件列与自定义模板)
+- [第 5 章：统一运行期数据操作中枢（`SheetController`）](#第-5-章统一运行期数据操作中枢sheetcontroller)
+- [第 6 章：排序、筛选、查询索引与查找](#第-6-章排序筛选查询索引与查找)
+- [第 7 章：格内编辑、剪贴板、拖拽填充与撤销重做](#第-7-章格内编辑剪贴板拖拽填充与撤销重做)
+- [第 8 章：WPF 标准数据验证](#第-8-章wpf-标准数据验证)
+- [第 9 章：数据区合并引擎（自动 / 手动 / 强类型公式 / 二维矩形）](#第-9-章数据区合并引擎自动--手动--强类型公式--二维矩形)
+- [第 10 章：底部实时汇总行](#第-10-章底部实时汇总行)
+- [第 11 章：条件样式、选择系统、右键菜单、主题与表格设置](#第-11-章条件样式选择系统右键菜单主题与表格设置)
+- [第 12 章：增量变更追踪与写回数据库闭环](#第-12-章增量变更追踪与写回数据库闭环)
+- [第 13 章：千万级大数据引擎：`ColumnarSheetTable` 与 `PagedSheetDataSource`](#第-13-章千万级大数据引擎columnarsheettable-与-pagedsheetdatasource)
+- [第 14 章：Excel (`.xlsx`) 与 CSV 导入导出](#第-14-章excel-xlsx-与-csv-导入导出)
+- [第 15 章：多表并发、共享内存预算与 72 小时耐力实测](#第-15-章多表并发共享内存预算与-72-小时耐力实测)
+- [第 16 章：`SpreadsheetVisual` 全量 API 速查与常见问题（FAQ）](#第-16-章spreadsheetvisual-全量-api-速查与常见问题faq)
 
 ---
 
-## 1. 安装
+## 核心设计架构：三层正交分工
 
-支持 Windows WPF。当前版本 **`3.2.1`**，`LightExcel.Core` 和 `LightExcel.DataExchange` 同时包含 `net8.0-windows` 与 `net48` 资产，分别供 .NET 8 及以上和 .NET Framework 4.8 项目使用。NuGet 会为宿主自动选择对应程序集。
+LightExcel 采用清晰的三层职责拆分，既保留标准 WPF `DataGrid` 的开发直觉，又避免 XAML 上堆砌十几个数据操作属性：
 
-.NET Framework 4.8 宿主可启用自动程序集绑定重定向，发布时应带上 NuGet 还原的运行依赖。本文的高负载性能数据来自现代 .NET 测试环境，4.8 的容量与耗时以实际宿主测试为准。
+| 绑定属性 | 核心职责 | 典型绑定对象 |
+| :--- | :--- | :--- |
+| **`ItemsSource`** | **只管数据本身**（统一入口，支持运行期无缝切换） | `ObservableCollection<T>`、`List<T>`、`DataTable.DefaultView`、`ColumnarSheetTable<T>`、`ColumnarSheetTable`、`PagedSheetDataSource` |
+| **`Columns`** | **只管静态列与表头结构**（单级列、多级分组、列宽、格式、控件列、声明式汇总与自动合并） | XAML `<sheet:SpreadsheetVisual.Columns>` 或 C# `SheetColumnCollection`（不配则按数据源自动生成） |
+| **`Controller`** | **统一运行期数据操作中枢**（可选；一处收拢复杂汇总、流式合并、增量变更追踪写库、零控件导入导出） | `SheetController<TRow>`（强类型）或 `SheetController`（无实体列式表/DataTable） |
 
-- 仅使用表格控件时安装 `LightExcel.Core`：
-  ```powershell
-  dotnet add package LightExcel.Core
-  ```
-- 需要 Excel（`.xlsx`）或 CSV 导入导出时安装 `LightExcel.DataExchange`（自动依赖 `LightExcel.Core`）：
-  ```powershell
-  dotnet add package LightExcel.DataExchange
-  ```
-
-> 离线 / 完整中文技术手册已随包打包在 `.nupkg` 内的 `docs/使用手册.md` 中。
-
-### 命名空间与从 v2.x 升级到 v3.0.0
-
-自 `v3.0.0` 起，程序集正式统一为 **`LightExcel.Core.dll`**（不再使用历史名 `LightExcel.Benchmark.dll`），并新增 WPF 统一 XAML 命名空间 URI：
-
-- **XAML 一行引入**（同时包含 `SpreadsheetVisual`、`SheetColumn`、`SheetColumnGroup` 等）：
-  ```xml
-  xmlns:sheet="http://schemas.lightexcel.dev/wpf"
-  <!-- 也支持简写：xmlns:sheet="http://lightexcel.dev/wpf" -->
-  ```
-- **C# 命名空间**：`LightExcel.Controls`、`LightExcel.Models`、`LightExcel.Queries`、`LightExcel.Memory`、`LightExcel.Engine`、`LightExcel.DataExchange`。
-- **从 `v2.0.x` 升级只需 3 步全局替换**：
-  1. XAML 中的 `clr-namespace:LightExcel.Controls;assembly=LightExcel.Benchmark` / `clr-namespace:LightExcel.Benchmark.Models;assembly=LightExcel.Benchmark` → 直接改为 `http://schemas.lightexcel.dev/wpf`（或 `assembly=LightExcel.Core`）。
-  2. C# 中的 `LightExcel.Benchmark.Models` / `.Queries` / `.Memory` / `.Layout` → 改为 `LightExcel.Models` / `.Queries` / `.Memory` / `.Layout`。
-  3. 仅直接访问底层引擎类型时：`LightExcel.Benchmark.Controls` → `LightExcel.Engine`（`SheetCellRange` / `SheetSortingEventArgs` / `SheetSelectedItems` 已收拢至 `LightExcel.Controls`）。
+> 独立属性（`SummaryCalculator`、`CellMergeRules`、`ChangeTracker`、`TrackChanges`）全部完整保留并向后兼容；复杂业务页面推荐直接使用 `Controller` 统一托管，XAML 最简只需 `ItemsSource` + `Columns` + `Controller` 三个核心绑定。
 
 ---
 
-## 2. 3 分钟跑通第一个完整示例（直接复制运行）
+## 第 1 章：安装、环境要求与快速上手
 
-新建任意 **`.NET 8 / 9 / 10+` 或 `.NET Framework 4.8` WPF** 项目并安装 `LightExcel.DataExchange` 后，把下面两段代码分别贴入 `MainWindow.xaml` 和 `MainWindow.xaml.cs` 即可直接运行（自带三级表头、冻结列、排序、筛选、编辑、撤销、整行/单列变色与实时汇总行）：
+### 1.1 运行环境与 NuGet 包
 
-### `MainWindow.xaml`
+- **支持框架**：`.NET 8.0 / 9.0 / 10.0+ (net8.0-windows)` 与 `.NET Framework 4.8 (net48)`，支持 `AnyCPU` / `x64` / `x86`。
+- **包说明**：
+  - **`LightExcel.Core`（必装）**：核心渲染控件、数据绑定、编辑、验证、汇总、合并、列式内存表、分页引擎、变更追踪与 `SheetController`。
+  - **`LightExcel.DataExchange`（按需安装）**：Excel (`.xlsx`) 与 CSV 导入导出（支持样式还原、合并单元格、冻结窗格、进度条 DataBar、下拉校验与图片嵌图）。
 
 ```xml
-<Window x:Class="MyApp.MainWindow"
-        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:sheet="http://schemas.lightexcel.dev/wpf"
-        Title="LightExcel 快速示例" Width="1100" Height="640">
-    <Grid Margin="12">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
-
-        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-            <Button Content="导出当前视图 XLSX" Click="ExportView_Click" Padding="12,5" Margin="0,0,8,0" />
-            <Button Content="代码合并并求和" Click="ApplyComputedMerge_Click" Padding="12,5" Margin="0,0,8,0" />
-            <Button Content="清除代码合并" Click="ClearMerge_Click" Padding="12,5" />
-        </StackPanel>
-
-        <sheet:SpreadsheetVisual Grid.Row="1"
-                                 x:Name="Sheet"
-                                 ItemsSource="{Binding Orders}"
-                                 Columns="{Binding OrderColumns}"
-                                 SelectedItems="{Binding SelectedOrders, Mode=OneWayToSource}"
-                                 SelectedIndex="0"
-                                 FrozenColumnCount="2"
-                                 IsReadOnly="False"
-                                 CanUserSortColumns="True"
-                                 CanUserFilterColumns="True"
-                                 CanUserCopyPaste="True"
-                                 CanUserHideColumns="True"
-                                 SaveTableSettings="True"
-                                 SummaryRequested="Sheet_SummaryRequested">
-            <!-- 整行按优先级着色 -->
-            <sheet:SpreadsheetVisual.RowStyle>
-                <Style TargetType="DataGridRow">
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding Priority}" Value="加急">
-                            <Setter Property="Foreground" Value="#FF6B6B" />
-                        </DataTrigger>
-                        <DataTrigger Binding="{Binding Priority}" Value="普通">
-                            <Setter Property="Foreground" Value="#FFD166" />
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </sheet:SpreadsheetVisual.RowStyle>
-
-            <!-- 单列按状态单独着色（覆盖 RowStyle，未命中自动回退） -->
-            <sheet:SpreadsheetVisual.ColumnStyles>
-                <Style x:Key="Status" TargetType="TextBlock">
-                    <Setter Property="TextAlignment" Value="Center" />
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding Status}" Value="已完成">
-                            <Setter Property="Foreground" Value="#22C55E" />
-                        </DataTrigger>
-                        <DataTrigger Binding="{Binding Status}" Value="生产中">
-                            <Setter Property="Foreground" Value="#FB923C" />
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </sheet:SpreadsheetVisual.ColumnStyles>
-        </sheet:SpreadsheetVisual>
-    </Grid>
-</Window>
+<ItemGroup>
+  <PackageReference Include="LightExcel.Core" Version="3.2.4" />
+  <!-- 需要 Excel / CSV 导入导出时再引用 -->
+  <PackageReference Include="LightExcel.DataExchange" Version="3.2.4" />
+</ItemGroup>
 ```
 
-### `MainWindow.xaml.cs`
+### 1.2 3 分钟跑通第一个表格（标准 MVVM）
+
+**1）定义数据模型（实现 `INotifyPropertyChanged` 可支持实时属性变更同步）：**
+
+```csharp
+public class OrderItem
+{
+    public string OrderNo { get; set; } = "";
+    public string Customer { get; set; } = "";
+    public DateTime OrderDate { get; set; }
+    public int Quantity { get; set; }
+    public decimal Amount { get; set; }
+}
+```
+
+**2）准备 ViewModel：**
 
 ```csharp
 using System.Collections.ObjectModel;
-using System.ComponentModel;
-using System.Windows;
-using LightExcel.Models;
-using LightExcel.DataExchange;
 
-namespace MyApp;
-
-public partial class MainWindow : Window
+public class MainViewModel
 {
-    public ObservableCollection<OrderItem> Orders { get; } = [];
-    public ObservableCollection<OrderItem> SelectedOrders { get; set; } = [];
-    public SheetColumnCollection OrderColumns { get; }
-
-    public MainWindow()
-    {
-        InitializeComponent();
-
-        // 1. 统一 Columns 构造多级表头（叶列显式属性一目了然，分组用 AddGroup 清晰嵌套）
-        OrderColumns = new SheetColumnCollection()
-            .Add(new SheetColumn { BindingPath = "OrderNo", Header = "订单号", Width = 140, IsReadOnly = true })
-            .Add(new SheetColumn { BindingPath = "OrderDate", Header = "订单日期", Width = 110, StringFormat = "{0:yyyy-MM-dd}" })
-            .AddGroup("客户与订单信息", g => g
-                .AddGroup("客户资料", sub => sub
-                    .Add(new SheetColumn { BindingPath = "Industry", Header = "客户行业", Width = 100, MergePolicy = SheetMergePolicy.SameValue })
-                    .Add(new SheetColumn { BindingPath = "Customer", Header = "客户名称", Width = 130 }))
-                .AddGroup("执行与金额", sub => sub
-                    .Add(new SheetColumn { BindingPath = "Status", Header = "订单状态", Width = 96 })
-                    .Add(new SheetColumn { BindingPath = "Priority", Header = "优先级", Width = 80 })
-                    .Add(new SheetColumn { BindingPath = "Quantity", Header = "数量", Width = 90, StringFormat = "N0" })
-                    .Add(new SheetColumn { BindingPath = "Amount", Header = "金额", Width = 110, StringFormat = "N2" })));
-
-        // 2. 填充示例数据
-        Orders.Add(new() { OrderNo = "SO-001", OrderDate = new(2026, 5, 1), Industry = "电子制造", Customer = "富士康", Status = "已完成", Priority = "普通", Quantity = 100, Amount = 12500m });
-        Orders.Add(new() { OrderNo = "SO-002", OrderDate = new(2026, 5, 1), Industry = "电子制造", Customer = "立讯精密", Status = "生产中", Priority = "加急", Quantity = 200, Amount = 26000m });
-        Orders.Add(new() { OrderNo = "SO-003", OrderDate = new(2026, 5, 2), Industry = "食品饮料", Customer = "三只松鼠", Status = "已完成", Priority = "低", Quantity = 50, Amount = 4200m });
-        Orders.Add(new() { OrderNo = "SO-004", OrderDate = new(2026, 5, 2), Industry = "食品饮料", Customer = "稻香村", Status = "已完成", Priority = "普通", Quantity = 80, Amount = 6800m });
-
-        DataContext = this;
-    }
-
-    // 3. 后台实时汇总事件（XAML 输入 SummaryRequested= 按 Tab 自动生成，支持同步赋值或后台线程计算）
-    private void Sheet_SummaryRequested(object? sender, SheetSummaryRequestedEventArgs e)
-    {
-        e.CalculateInBackground((view, token) => view.RowCount == 0 ? null : new
-        {
-            OrderNo = $"共 {view.RowCount:N0} 单",
-            Quantity = view.SumDecimal("Quantity", token).ToString("N0"),
-            Amount = $"合计 {view.SumDecimal("Amount", token):N2}"
-        });
-    }
-
-    // 4. 代码流式合并：同行业合并数量并自动相加、合并金额并显示自定义汇总
-    private void ApplyComputedMerge_Click(object sender, RoutedEventArgs e)
-    {
-        Sheet.ConfigureCellMerges<OrderItem>(m => m
-            .WhenSame(o => o.Industry, g => g
-                .Merge("Industry")
-                .Merge("Quantity").Sum(o => o.Quantity, format: "N0")
-                .Merge("Amount").Compute(rows => $"小计 {rows.Sum(r => r.Amount):N2}")));
-    }
-
-    private void ClearMerge_Click(object sender, RoutedEventArgs e) => Sheet.ClearConfiguredCellMerges();
-
-    private async void ExportView_Click(object sender, RoutedEventArgs e)
-    {
-        await Sheet.ExportAsync("Orders-View.xlsx", new FileExportOptions
-        {
-            Overwrite = true,
-            CellMergeMode = Sheet.CanUserMergeCells || Sheet.IsAutoMergeEnabled
-                ? CellMergeExportMode.CurrentView
-                : CellMergeExportMode.Flat
-        });
-        MessageBox.Show("导出成功：Orders-View.xlsx");
-    }
-}
-
-public sealed class OrderItem : INotifyPropertyChanged
-{
-    public string OrderNo { get; set; } = "";
-    public DateTime OrderDate { get; set; }
-    public string Industry { get; set; } = "";
-    public string Customer { get; set; } = "";
-    public string Status { get; set; } = "";
-    public string Priority { get; set; } = "";
-    public decimal Quantity { get; set; }
-    public decimal Amount { get; set; }
-    public event PropertyChangedEventHandler? PropertyChanged;
+    public ObservableCollection<OrderItem> Orders { get; } =
+    [
+        new() { OrderNo = "SO-2026-001", Customer = "景德镇陶瓷", OrderDate = new(2026, 3, 1), Quantity = 500, Amount = 12800.50m },
+        new() { OrderNo = "SO-2026-002", Customer = "蓝月亮日化", OrderDate = new(2026, 3, 2), Quantity = 320, Amount = 8640.00m },
+    ];
 }
 ```
 
----
+**3）在 XAML 中声明控件（统一命名空间 `http://schemas.lightexcel.dev/wpf`）：**
 
-## 3. 常用属性与默认值速查表
-
-> **新手最常见疑问**：“为什么我装上控件后点表头不能排序、双击不能编辑、按 Ctrl 不能多选？”\
-> 因为安全优先，**编辑、排序、筛选、复制粘贴、多选、合并、数据验证默认关闭**，按业务需要把对应开关设为 `True` 即可；而**表格设置、列管理、布局记忆、拖列、调宽与 Ctrl+F 查找默认开启**，开箱即用：
-
-| 属性 | 默认值 | 作用说明 |
-| --- | --- | --- |
-| `ItemsSource` | `null` | 统一数据源：支持 `List<T>`、`ObservableCollection<T>`、`DataTable.DefaultView`、`ColumnarSheetTable` 以及分页数据源 `ISheetDataSource`（如 `PagedSheetDataSource`） |
-| `Columns` | 空集合 | 统一的列与表头定义集合（`SheetColumnCollection`），同时支持单级列与多级分组表头；留空时自动根据属性生成列 |
-| `Theme` | `Dark` | 内置主题：`Dark`（深色） / `Light`（浅色）；支持通过 `SpreadsheetVisual.DefaultTheme` / `SetGlobalTheme(...)` / `ToggleGlobalTheme()` **全局一键切换** |
-| `IsReadOnly` | **`True`** | 整表只读；需要格内编辑、粘贴、拖拽填充时设为 **`False`** |
-| `IsSelectionEnabled` | **`True`** | 是否允许选中行/单元格；展示型表格设为 **`False`** 后点击不出现高亮选区，不影响滚动、排序、筛选与自定义右键菜单 |
-| `WheelMovesSelection` | **`True`** | 鼠标滚轮是否直接等效键盘 `↑/↓` 切换选中行并自动滚动保持选中项始终在可见区内（永不滚出视图外）；设为 `False` 可切回仅滚动视口 |
-| `HorizontalContentAlignment` / `VerticalContentAlignment` | `null` / `null` | 整表内容对齐总开关：一处配置同时作用于表头、数据单元格与底部汇总行（单列 / `RowStyle` / `ColumnHeaderStyle` / `SummaryRowStyle` 显式配置优先级更高） |
-| `Items` | 只读集合 | 零开销 DataGrid 兼容视图属性（支持 `Items.Count`、`Items[i]`、`IndexOf`、`foreach`、`Items.Refresh()` 以及 `Mode=OneWayToSource` 绑定到 ViewModel） |
-| `ScrollIntoView(item / rowIndex)` | 方法 | DataGrid 同名兼容方法，O(1) 仅调整纵向视口将指定数据对象或行索引滚入可见区，不扰动当前横向滚动位置 |
-| `CanUserSortColumns` | **`False`** | 点击列头排序；设为 `True` 开启（支持 Shift 多列排序） |
-| `CanUserFilterColumns` | **`False`** | 右键叶列表头菜单中显示「筛选此列」；设为 `True` 开启 |
-| `CanUserFind` | `True` | `Ctrl+F` 按列悬浮查找（包含匹配、区分大小写、上下循环） |
-| `CanUserCopyPaste` | **`False`** | 允许 `Ctrl+C` / `Ctrl+V` 并在数据行右键菜单中显示「复制/粘贴」（设为 `False` 时彻底从菜单移除） |
-| `ColumnHeaderContextMenu` / `RowContextMenu` | `null` | 自定义列头/数据行右键菜单（支持标准 `<ContextMenu>` 与自定义子类，亦支持 `<sheet:SpreadsheetVisual.ContextMenu>` 及 `Style` Setter）；内置项按开关自动合并，标准 `<ContextMenu>` 自动跟随深/浅色主题 |
-| `ColumnWidth` / 列 `Width` | `Auto` | 采用 WPF 原生 `DataGridLength`，支持像素、`Auto`、星号比例 `*` / `2*` / `100*` 混排并按窗口宽度自适应；放得下时自动隐藏横向滚动条 |
-| `SelectionMode` | `Extended` | 统一选择模式（对标 WPF `DataGrid`）：`Extended` 支持 `Ctrl` 跳选 / `Shift` 连选多行及矩形选择（通过 `SelectedItems` 读取）；`Single` 仅单选 |
-| `SelectedIndex` / `SelectedItem` | `-1` / `null` | 当前选中行（默认不选中；需要加载后自动选首行可设 `SelectedIndex="0"`） |
-| `FrozenColumnCount` | `0` | 左侧固定列数量（横向滚动时保持不动） |
-| `ShowRowNumbers` | `False` | 是否在最左侧显示自动行号列 |
-| `IsUndoEnabled` / `UndoLimit` | `True` / `50` | 编辑/粘贴/填充/手动合并的多步撤销（`Ctrl+Z`）与重做（`Ctrl+Y`） |
-| `IsAutoMergeEnabled` | **`False`** | 开启按列 `MergePolicy` 自动合并相邻同值 |
-| `CanUserMergeCells` | **`False`** | 开启右键框选手动合并、`CellMergesSource`、`CellMergeRules` 与 `ConfigureCellMerges` |
-| `CellMergeRules` | `null` | **MVVM 可绑定合并规则**（通过 `SheetCellMergeRules.Create<T>(...)` / `Create(...)` 构造，支持条件合并、二维 Grid 与四则运算显示，设为 `null` 即清除） |
-| `MergeKeyPath` | `""` | 可选：固定合并跟踪的行主键字段（如 `OrderNo`）；**更推荐直接在主键列上设置 `SheetColumn.IsRowKey = true`**（免手写字符串、享完整重构与智能提示），未设置 `MergeKeyPath` 时自动回退到 `IsRowKey` 列 |
-| `CanUserOpenTableSettings` | **`True`** | 在**列头右键菜单**提供「表格设置...」入口（字号、行高、表头/数据/汇总三区对齐、冻结列、拖列/调宽开关与列管理），支持实时预览、取消回滚与自动持久化 |
-| `CanUserHideColumns` | **`True`** | 允许用户在「表格设置 → 列管理」中勾选显隐与重置列序；设为 `False` 时自动隐藏「列管理」页签 |
-| `SaveTableSettings` | **`True`** | 自动按页面类型与 `x:Name`（单表页免取名；同页多表强制 `x:Name` 或 `SettingsKey`，编译期报 `LE0001`）记忆表格设置、列顺序与显隐 |
-| `IsDataValidationEnabled` | **`False`** | 开启 WPF 标准数据验证（`ValidationRules` / `INotifyDataErrorInfo` / `IDataErrorInfo` / `DataRow.SetColumnError` / `CellValidating`），悬停气泡 + 红框/红三角指示 |
-| `SummaryCalculator` | `null` | **MVVM 强类型汇总计算器**（`SummaryCalculator="{Binding ...}"`，支持 XAML 智能提示、F12 跳转与零装箱后台计算） |
-| `SummaryRequested` | 事件 | **Code-Behind 标准 WPF 事件**（XAML 敲 `SummaryRequested=` 按 `Tab` 自动生成处理方法，支持同步赋值 `e.SummaryItem` 或 `e.CalculateInBackground(...)`） |
-| `SummaryItem` | `null` | 底部汇总行数据对象（若配了 `SummaryCalculator`、`SummaryRequested` 或列 `SummaryType` 则自动显示，也可手动绑定覆盖） |
-| `IsFilterIndexEnabled` | `False` | 可选查询索引，适合数十万行以上反复切换等值/范围筛选 |
-
----
-
-## 3.1 主题切换（全局主题 / 单表主题）
-
-LightExcel 内置 `Dark`（藏蓝深色，默认）和 `Light`（浅色）两套零动画、全冻结画刷主题，提供**一行代码全局切换**与**单表独立覆盖**两种方式，且对滚动/渲染热路径**零性能损耗**：
-
-```csharp
-using LightExcel.Controls;
-
-// 1. 全局默认主题：启动时在 App.OnStartup 设置一次，全应用所有未单独指定 Theme 的表格自动生效
-SpreadsheetVisual.DefaultTheme = SpreadsheetTheme.Light;
-
-// 2. 运行时一键全局切换（所有已打开页面中的表格实时同步，未打开页面加载时自动同步）
-SpreadsheetVisual.ToggleGlobalTheme();
-
-// 3. 若要强制覆盖已显式写死 Theme="Dark" 的旧页面（仍保留数据绑定）
-SpreadsheetVisual.SetGlobalTheme(SpreadsheetTheme.Light, overrideExplicit: true);
-
-// 4. 订阅全局主题变更，方便同步宿主窗口/工具栏配色
-SpreadsheetVisual.DefaultThemeChanged += (_, theme) => { /* 同步宿主 UI */ };
-
-// 5. 单表独立切换
-Sheet.Theme = SpreadsheetTheme.Light;
-Sheet.ToggleTheme();
+```xml
+<Window x:Class="Demo.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sheet="http://schemas.lightexcel.dev/wpf"
+        Title="LightExcel 快速上手" Width="960" Height="600">
+    <sheet:SpreadsheetVisual ItemsSource="{Binding Orders}"
+                             IsReadOnly="False"
+                             CanUserSortColumns="True"
+                             CanUserFilterColumns="True"
+                             CanUserCopyPaste="True"
+                             ShowRowNumbers="True">
+        <sheet:SpreadsheetVisual.Columns>
+            <sheet:SheetColumn Header="订单号" BindingPath="OrderNo" Width="130" IsReadOnly="True" IsRowKey="True" />
+            <sheet:SheetColumn Header="客户名称" BindingPath="Customer" Width="*" MinWidth="120" />
+            <sheet:SheetColumn Header="下单日期" BindingPath="OrderDate" Width="110" StringFormat="{}{0:yyyy-MM-dd}" />
+            <sheet:SheetColumn Header="数量" BindingPath="Quantity" Width="90" HorizontalContentAlignment="Right" SummaryType="Sum" />
+            <sheet:SheetColumn Header="金额" BindingPath="Amount" Width="120" StringFormat="{}{0:N2}" HorizontalContentAlignment="Right" SummaryType="Sum" />
+        </sheet:SpreadsheetVisual.Columns>
+    </sheet:SpreadsheetVisual>
+</Window>
 ```
 
-- **优先级规则**：`{Binding}` 绑定 > 单表显式 `Theme="..."` / 表格设置中手动选择的主题 > `SpreadsheetVisual.DefaultTheme`（全局默认）。
-- **零泄漏保证**：已加载表格通过弱引用注册并在 `Unloaded` 时确定性注销，不会阻止页面回收。
-- **XAML 全局样式写法**（可选）：也可以在 `App.xaml` 中用 `<Style TargetType="sheet:SpreadsheetVisual"><Setter Property="Theme" Value="Light"/></Style>` 统一指定默认主题。
+> **提示**：
+> - 控件默认启用 `AutoGenerateColumns="True"`，未写 `<Columns>` 时会根据数据源属性自动生成全部列。
+> - 需要同时给表格加圆角边框时，直接设置 `CornerRadius="8"`（或外包 `Border`）。
 
 ---
 
-## 4. 统一 `Columns`（单级 / 多级表头）、列格式与冻结列
+## 第 2 章：数据源接入选型（`ItemsSource` 统一入口）
 
-自 **`v3.1.97`** 起，单级表头与多级表头彻底统一为唯一的 **`Columns`** 属性（`SheetColumnCollection`），支持最多 **16 层**自动跨行跨列合并；纯单级列零额外开销，支持 **后台代码 / MVVM 绑定 / XAML 内联** 三种写法：
+`SpreadsheetVisual.ItemsSource` 是**唯一的数据源属性**，根据业务数据规模选择合适的数据容器，控件内部自动匹配最优读写与渲染路径：
 
-### 方式 1：后台代码 / MVVM（`new SheetColumn { ... }` + `.AddGroup(...)`，`.NET Framework 4.8` 与 `.NET 8+` 通用）
+### 2.1 三档数据架构对比
+
+| 档位 | 推荐数据容器 | 适用规模 | 典型内存（100 万行×20 列） | 核心优势 |
+| :--- | :--- | :--- | :--- | :--- |
+| **标准档** | `ObservableCollection<T>` / `List<T>` / `DataTable.DefaultView` | 1 万 ～ 20 万行 | ~450 – 700 MB | 100% 沿用 WPF 习惯、支持逐条 `Add/Remove/Replace` 实时推送与 `INotifyDataErrorInfo` |
+| **列式高性能档** | `ColumnarSheetTable<T>`（强类型）<br>`ColumnarSheetTable`（无实体） | 10 万 ～ 500 万行 | **~48 – 95 MB**<br>（GC 托管引用接近 **0**） | 一行代码直读 `IDataReader`、省内存 10×～15×、词典/定点数/UTF-8 Arena 全自动零损压缩、多核毫秒级排序筛选、LINQ 风格读写 |
+| **超大分页档** | `PagedSheetDataSource` | 500 万 ～ 亿级行 | **~15 – 40 MB 恒定** | LRU 按需拉页，不把全表装入内存，适合只读浏览/流水查询 |
+
+### 2.2 动态切换与实时刷新
 
 ```csharp
-// MVVM 绑定（Columns="{Binding OrderColumns}"）或直接操作 Sheet.Columns（批量改动可用 BeginUpdate()）
-using (Sheet.Columns.BeginUpdate())
+// 1. 绑定 ObservableCollection<T>（Add / Remove / Replace 自动同步，不整表重建）
+Sheet.ItemsSource = orders;
+
+// 2. 绑定 DataTable（推荐绑定 DefaultView 或直接绑定 DataTable）
+Sheet.ItemsSource = dataTable.DefaultView;
+
+// 3. 运行期无缝切换数据源类型（PagedSheetDataSource <-> List<T> <-> ColumnarSheetTable <-> null）
+Sheet.ItemsSource = columnarTable;
+
+// 4. 外部静默修改了普通 List<T> 或对象未实现 INotifyPropertyChanged 时，手动刷新当前视图
+Sheet.Items.Refresh();
+```
+
+### 2.3 读取当前视图（`Items`）与跨线程安全快照
+
+- **`Sheet.Items`**：与 WPF `DataGrid.Items` 语义一致的只读实时集合，按当前**筛选与排序后的显示顺序**返回数据行；支持 XAML 单向回写绑定（`Items="{Binding ViewItems, Mode=OneWayToSource}"`）。
+- **跨线程统计/导出快照**：切勿直接把 `Sheet.Items` 扔进 `Task.Run` 遍历，应在 UI 线程快速拷贝或使用 `ReadViewAsync<T>`：
+
+```csharp
+// 方式 1：UI 线程拷贝快照
+var snapshot = Sheet.Items.Cast<OrderItem>().ToList();
+
+// 方式 2：安全异步逐行遍历当前视图
+await Sheet.ReadViewAsync<OrderItem>(item =>
 {
-    Sheet.Columns.Clear();
-    Sheet.Columns
-        .Add(new SheetColumn { BindingPath = "OrderNo", Header = "订单号", Width = 140, IsReadOnly = true, CanUserHide = false })
-        .Add(new SheetColumn { BindingPath = "OrderDate", Header = "订单日期", Width = 110, StringFormat = "{0:yyyy-MM-dd}" })
-        .AddGroup("订单信息", g => g
-            .AddGroup("客户资料", sub => sub
-                .Add(new SheetColumn { BindingPath = "CustomerCode", Header = "客户编码", Width = 96 })
-                .Add(new SheetColumn { BindingPath = "CustomerName", Header = "客户名称", Width = 140 }))
-            .AddGroup("订单执行", sub => sub
-                .Add(new SheetColumn { BindingPath = "DeliveryDate", Header = "交货日期", Width = 110, StringFormat = "{0:yyyy-MM-dd}" })
-                .Add(new SheetColumn { BindingPath = "Amount", Header = "订单金额", Width = 110, StringFormat = "N2", HorizontalContentAlignment = HorizontalAlignment.Right })));
-}
-```
-
-> 也支持直接按平铺路径写 `new SheetColumn { HeaderGroup = "订单信息/客户资料", Header = "客户编码", ... }`（相邻同路径列自动合并分组，不会影响 `Header` 中的斜杠如 `M/min`）。
-
-### 方式 2：XAML 内联（`<sheet:SheetColumn>` / `<sheet:SheetColumnGroup>` / `HeaderGroup="A/B"`）
-
-```xml
-<sheet:SpreadsheetVisual ItemsSource="{Binding Orders}" FrozenColumnCount="2">
-    <sheet:SpreadsheetVisual.Columns>
-        <sheet:SheetColumn Header="订单号" BindingPath="OrderNo" Width="140" IsReadOnly="True" />
-        <sheet:SheetColumnGroup Header="订单信息">
-            <sheet:SheetColumnGroup Header="客户资料">
-                <sheet:SheetColumn Header="客户编码" BindingPath="CustomerCode" Width="96" />
-                <sheet:SheetColumn Header="客户名称" BindingPath="CustomerName" Width="140" />
-            </sheet:SheetColumnGroup>
-            <sheet:SheetColumn Header="订单金额" BindingPath="Amount" Width="110" StringFormat="N2" />
-        </sheet:SheetColumnGroup>
-        <!-- 也可直接平铺用 Group 路径声明分组 -->
-        <sheet:SheetColumn Header="备注" BindingPath="Remark" HeaderGroup="扩展/其他" Width="120*" />
-    </sheet:SpreadsheetVisual.Columns>
-</sheet:SpreadsheetVisual>
-```
-
-- 左侧固定列：`<sheet:SpreadsheetVisual FrozenColumnCount="2" ... />`。
-- `Width` 采用 WPF 原生 `DataGridLength`（C# 支持隐式 `double` 如 `Width = 140`），支持 `*`、`2*`、`100*` 星号比例列宽与像素/`Auto` 混排，自动响应窗口缩放且所有列放得下时自动隐藏横向滚动条。
-- **自定义右键菜单（表头与数据行）**：直接配标准 WPF `<ContextMenu>`（`ColumnHeaderContextMenu`、`RowContextMenu`、标准 `<sheet:SpreadsheetVisual.ContextMenu>` 或 `ColumnHeaderStyle` / `RowStyle` 中的 `ContextMenu` Setter），系统自动按开关把启用的内置项（`筛选此列`/`列设置`/`复制`/`粘贴`/`合并单元格`）用分隔线合并在顶部，关闭开关即自动移除，并为标准 `<ContextMenu>` 自动套用当前深/浅色主题；推荐直接在 `MenuItem` 上使用极简扩展 **`CommandParameter="{sheet:SelectedRow}"`**（单行）或 **`CommandParameter="{sheet:SelectedRows}"`**（多行强类型快照 `List<T>`），绑定 `ColumnarSheetTable<T>` 时自动物化为实体 `T`；也可通过 `RightClickedColumn` / `RightClickedRowIndex` / `RightClickedItem` 或 `ColumnHeaderContextMenuOpening` / `RowContextMenuOpening` 动态控制。
-
----
-
-## 5. 排序、表头筛选、代码筛选、查找与底部实时汇总行
-
-### 5.1 代码筛选与排序
-
-```csharp
-using System.ComponentModel;
-using LightExcel.Queries;
-
-// 组合筛选：状态 == "已完成" 且 金额 >= 10000
-await Sheet.ApplyFilterAsync(SheetFilter.And(
-    SheetFilter.Equal("Status", "已完成"),
-    SheetFilter.GreaterThanOrEqual("Amount", 10000m)));
-
-// 清除筛选
-await Sheet.ClearFilterAsync();
-
-// 代码按列排序（按列索引）
-Sheet.SortColumn(columnIndex: 1, ListSortDirection.Descending);
-```
-
-### 5.2 底部实时汇总行（v3.1.94+ 双层零装箱架构）
-
-**第 1 层 · 声明式列汇总（零 C# 代码）**：在列上直接设置 `SummaryType`（`Count`/`Sum`/`Average`/`Min`/`Max`/`CountDistinct`）、`SummaryFormat` 或 `SummaryText`，列式表自动走零装箱原生聚合：
-
-```xml
-<sheet:SheetColumn Header="订单号" BindingPath="OrderNo" SummaryText="合计" />
-<sheet:SheetColumn Header="金额"   BindingPath="Amount"  SummaryType="Sum" SummaryFormat="合计 {0:N2}" />
-```
-
-**第 2 层 · 零装箱 `SheetViewContext` 视图汇总（完整智能提示，支持 MVVM 绑定与 Code-Behind 事件）**：
-默认后台线程执行，22,000 行列式表 6 项聚合仅 **~5 ms**，0 装箱 0 实体分配（`List<T>`/`DataView` 无缝兼容）：
-
-```xml
-<!-- MVVM 推荐：绑定强类型计算器（配合 d:DataContext 完整 XAML 属性提示 + F12 跳转） -->
-<sheet:SpreadsheetVisual ItemsSource="{Binding Orders}"
-                         SummaryCalculator="{Binding OrdersSummary}" />
-
-<!-- Code-Behind 推荐：标准 WPF 事件（敲 = 直接按 Tab 生成签名） -->
-<sheet:SpreadsheetVisual ItemsSource="{Binding Orders}"
-                         SummaryRequested="Sheet_SummaryRequested" />
-```
-
-```csharp
-using LightExcel.Controls;
-
-// 方式 A（MVVM ViewModel）：零装箱 SheetViewContext + 完整 C# 智能提示
-public SheetSummaryCalculator OrdersSummary { get; } =
-    SheetSummaryCalculator.Create((view, token) => view.RowCount == 0 ? null : new
-    {
-        OrderNo = $"共 {view.RowCount:N0} 条",
-        Amount  = $"合计 {view.SumDecimal("Amount", token):N2}",
-        Status  = $"已完成 {view.CountWhere("Status", "已完成", token):N0} 条"
-    });
-
-// 方式 B（Code-Behind 事件）：同步赋值 e.SummaryItem，或调用 e.CalculateInBackground 放后台执行
-private void Sheet_SummaryRequested(object? sender, SheetSummaryRequestedEventArgs e)
-{
-    e.CalculateInBackground((view, token) => view.RowCount == 0 ? null : new
-    {
-        OrderNo = $"共 {view.RowCount:N0} 条",
-        Amount  = $"合计 {view.SumDecimal("Amount", token):N2}"
-    });
-}
-```
-
----
-
-## 6. 整行条件着色（`RowStyle`）与单列条件着色（`ColumnStyles`）
-
-整行着色使用标准 WPF `RowStyle`（支持 `Foreground`、`Background`（纯色/半透明/线性渐变）、`Height`、`FontSize`、`FontWeight`、`HorizontalAlignment` / `HorizontalContentAlignment`、`VerticalAlignment` / `VerticalContentAlignment`、`ContextMenu` 及 `DataTrigger` / `MultiDataTrigger`，均编译为纯 CLR 委托零探测执行；其余标准 WPF Setter / UI 触发器如 `Padding`、`BorderThickness`、`IsMouseOver` 等自动温和忽略不抛异常）；单列条件着色支持 **XAML `ColumnStyles`** 和 **C# 链式写法**（命中时覆盖 `RowStyle`，未命中自动回退）：
-
-```csharp
-// 方式 1：在定义列时直接链式配单列着色
-var statusCol = new SheetColumn { BindingPath = "Status", Header = "订单状态" };
-statusCol.WhenValue("已完成", foreground: "#22C55E")
-         .WhenValue("待排产", foreground: "#FF4D6D", background: "#26FF4D6D")
-         .When<OrderItem>(o => o.Amount > 50000m, foreground: "#FACC15");
-Sheet.Columns.Add(statusCol);
-
-// 方式 2：对已存在的列通过 Sheet.ColumnStyles.ForColumn(...) 随时配置（支持字段名或中文列标题）
-Sheet.ColumnStyles.ForColumn("订单状态")
-    .Align(HorizontalAlignment.Center)
-    .WhenValue("生产中", foreground: "#FB923C");
-```
-
-XAML 写法参见上方第 2 节中的 `<sheet:SpreadsheetVisual.ColumnStyles>`。
-
----
-
-## 7. 编辑、整行多选、复制粘贴与撤销重做
-
-```xml
-<sheet:SpreadsheetVisual x:Name="Sheet"
-                         ItemsSource="{Binding Orders}"
-                         SelectedItems="{Binding SelectedOrders, Mode=OneWayToSource}"
-                         IsReadOnly="False"
-                         CanUserCopyPaste="True"
-                         IsUndoEnabled="True" />
-```
-
-- **编辑**：双击单元格或按 `F2` 进入格内编辑，`Enter` 提交、`Esc` 取消；只读列（`c.IsReadOnly = true`）不可编辑但仍可复制；当拖拽填充扫过只读列时自动显示禁止光标（`No`）与斜纹屏蔽预览，松手或双击/`Delete` 只读格时就地弹出轻量提示说明原因。
-- **多选**：`Ctrl` 单击跳选、`Shift` 连选、`Ctrl+A` 全选；直接读取 `SelectedOrders`（或 `Sheet.SelectedItems`）拿到真实业务对象。
-- **复制粘贴 & 撤销**：`Ctrl+C` / `Ctrl+V` 支持矩形多格粘贴与 Excel 互贴，`Ctrl+Z` / `Ctrl+Y` 支持最多 50 步撤销重做。
-
-### 7.1 WPF 标准数据验证（`INotifyDataErrorInfo` / `IDataErrorInfo` / `ValidationRule` / `CellValidating`）
-
-将 `IsDataValidationEnabled="True"` 打开即可启用全套 WPF 标准数据验证（默认 `False`，关闭时零开销、不改变原像素行为）：
-
-```xml
-<sheet:SpreadsheetVisual x:Name="Sheet"
-                         ItemsSource="{Binding Orders}"
-                         IsReadOnly="False"
-                         IsDataValidationEnabled="True"
-                         ValidationIndicatorStyle="Both"
-                         CellValidating="Sheet_CellValidating" />
-```
-
-- **写入前拦截（硬校验）**：支持 `CellValidating` 事件（拿到转换后的强类型 `ProposedValue` 与操作来源 `Edit` / `Paste` / `Fill` / `Widget` / `Clear` / `Programmatic`，设置 `e.ErrorMessage = "..."` 或 `e.Cancel = true` 即拦截）以及标准 `Binding.ValidationRules`（`RawProposedValue` 与 `ConvertedProposedValue` 两阶段）；粘贴与拖拽填充自动整块预检，任意格不通过即整块拒绝并指出具体行列号；`Ctrl+Z` 撤销/重做自动跳过验证。
-- **写入后与持久模型错误（软校验 / 异步校验）**：自动订阅当前可见行的 `INotifyDataErrorInfo.ErrorsChanged`（后台线程触发自动切回 UI 线程合并节流，滚出可见区自动退订零泄漏），同时原生支持 `IDataErrorInfo` 与 `DataTable` 的 `DataRow.SetColumnError(...)`（修改后可调 `RefreshValidationErrors()` 立即刷新）。
-- **列式表与自定义数据源**：支持 `SetCellError(row, col, message)` / `ClearCellErrors()` / `ValidationErrorProvider` 回调，与对象模型共用同一套独立验证覆盖层（红框 `Border` / Excel 右上角红三角 `CornerTriangle` / 组合 `Both`）与鼠标悬停错误提示 ToolTip，全面覆盖普通列、冻结列、合并单元格与格内控件列；提供 `HasValidationErrors` 只读属性、`GetCellErrors(row, col)` 与 `ValidationErrorsChanged` 事件。
-
----
-
-## 8. 数据区合并全指南（自动合并 / 多行多列代码合并 / 二维 Grid / 加减乘除计算）
-
-LightExcel 提供三套互补合并方式，**只改显示和合并导出值，绝不修改底层明细数据**：
-
-### 8.1 单列自动合并（适合 10 万～1000 万行大表秒开即滚）
-
-在列上配置 `MergePolicy`（支持按上级列分组 `WithinParentGroup`），再打开 `IsAutoMergeEnabled="True"`：
-
-```csharp
-Sheet.Columns
-    .Add(new SheetColumn
-    {
-        BindingPath = "OrderDate",
-        Header = "订单日期",
-        StringFormat = "{0:yyyy-MM-dd}",
-        MergePolicy = SheetMergePolicy.SameValue,
-        MergeComparison = SheetMergeComparison.DisplayText // 按格式化后的日期合并
-    })
-    .Add(new SheetColumn
-    {
-        BindingPath = "Customer",
-        Header = "客户名称",
-        MergePolicy = SheetMergePolicy.WithinParentGroup,
-        MergeParentPath = "OrderDate" // 仅在相同订单日期组内合并，绝不跨组
-    });
-```
-
-### 8.2 MVVM 绑定与代码流式多行 × 多列合并、二维智能矩形与加减乘除显示（推荐）
-
-支持 **MVVM 零后台绑定**（`CellMergeRules="{Binding MergeRules}"` + `SheetCellMergeRules.Create<T>(...)`）与 **Code-Behind**（`Sheet.ConfigureCellMerges<T>(...)`），两者共用同一套流式规则构建器（无泛型版本 `SheetCellMergeRules.Create(...)` / `Sheet.ConfigureCellMerges(...)` 适合 `DataTable` / `ColumnarSheetTable`），列名同时支持 **`ColumnKey`、`BindingPath` 与中文列标题**：
-
-```xml
-<!-- MVVM 纯绑定：后台 .xaml.cs 零合并代码 -->
-<sheet:SpreadsheetVisual ItemsSource="{Binding Orders}"
-                         Columns="{Binding OrderColumns}"
-                         CellMergeRules="{Binding MergeRules}" />
-```
-
-```csharp
-using LightExcel.Models;
-
-// MVVM：在 ViewModel 中直接构造并赋值（支持 o => o.字段 强类型智能提示，也兼容字符串列名；设为 null 即清除）
-MergeRules = SheetCellMergeRules.Create<OrderItem>(m => m
-    // ① 精确按行号 + 属性表达式/起止列合并多行×多列矩形块
-    .Merge(startRow: 3, rowCount: 5, o => o.Industry, o => o.Customer)
-    .MergeSpan(startRow: 10, rowCount: 3, o => o.Industry, o => o.Customer)
-
-    // ② 按业务主键精准合并（排序/筛选/切页后依然追踪原订单）
-    .Key(o => o.OrderNo)
-    .MergeKeys(["SO-001", "SO-002"], o => o.Industry, o => o.Customer)
-
-    // ③ 上下条件满足时合并，并直接显示加减乘除结果
-    //    内置：Sum / Subtract / Multiply / Divide(除0安全占位) / Average / Min / Max / Count
-    .Column(o => o.Quantity)
-        .FromRow(0)                                   // 可选：限定起始行或 .RowRange(start, count)
-        .WhenSame(o => o.Industry)                    // 或 .When((prev, cur) => ...)
-        .Sum(format: "N0")
-
-    // ④ 多列联动：同一分组条件控制多列，每列独立选择原文 / 四则运算 / 自定义公式
-    .WhenSame(o => o.Industry, g => g
-        .Merge(o => o.Customer)
-        .Merge(o => o.Amount).Compute(rows => $"小计 {rows.Sum(r => r.Amount):N2}"))
-
-    // ⑤ 同行跨多列横向合并（如小计行，或两列值相等直接横向合并）
-    .Columns(o => o.OrderNo, o => o.Industry, o => o.Customer)
-        .WhenRow(o => o.Status == "小计")
-        .Compute(rows => $"小计：{rows[0].Industry}")
-    .Columns(o => o.Industry, o => o.Customer)
-        .WhenColumnsEqual()                           // 同行多列值相等自动横向合并
-
-    // ⑥ 二维多列区域横纵同值智能矩形合并（自动按横向优先/纵向优先对齐，绝不出现梯形或 L 形）
-    .Grid(o => o.Industry, o => o.Customer, o => o.Status)
-        .Direction(SheetMergeDirection.HorizontalFirst) // 或 SheetMergeDirection.VerticalFirst
-);
-
-// 清除规则（MVVM）：MergeRules = null;
-// Code-Behind 写法：Sheet.ConfigureCellMerges<OrderItem>(m => ...); / Sheet.ClearConfiguredCellMerges();
-```
-
-> **冲突与防梯形保障**：
-> - 多条规则按书写顺序**从上到下优先占坑**；低优条件规则扫到高优块边界时会**自动截断分段**（保留上下合法区间），绝不会出现梯形/L 形或整段误丢弃；
-> - 带计算结果的合并块支持 `Ctrl+F` 直接搜计算结果，自动阻止误编辑覆盖明细；若自定义 `.Compute(...)` 抛出异常，格子安全显示 `#ERR` 并记录在 `Sheet.CellMergeError`，不崩溃界面。
-
-### 8.3 点对点单次合并 / 取消（支持按列名 + 聚合）
-
-```csharp
-// 把第 0~2 行的 Quantity 列合并并直接显示平均值（单步可撤销）
-Guid id = await Sheet.MergeCellsAsync(startRow: 0, rowCount: 3, column: "Quantity", aggregate: SheetMergeAggregate.Average);
-
-// 取消指定合并或全部手动合并
-await Sheet.UnmergeCellsAsync(id);
-await Sheet.ClearCellMergesAsync();
-```
-
-### 8.4 合并单元格全局样式与单块独立覆盖（v3.0.5）
-
-通过控件级 `MergedCellStyle` 一次统一控制**所有合并单元格**（手动合并 / 自动合并 / 声明式合并 / 代码合并）的字体大小、字体颜色、背景颜色、加粗与上下左右对齐；同时在 `ConfigureCellMerges` / `MergeCellsAsync` 中可为任意单个合并规则单独覆写其中任意属性：
-
-```xml
-<!-- 全局合并样式（XAML 直接写或 MVVM 绑定均可） -->
-<sheet:SpreadsheetVisual x:Name="Sheet" ItemsSource="{Binding Orders}" CanUserMergeCells="True">
-    <sheet:SpreadsheetVisual.MergedCellStyle>
-        <sheet:SheetMergedCellStyle FontSize="14"
-                                    Foreground="#FFD700"
-                                    Background="#1E3A5F"
-                                    FontWeight="Bold"
-                                    HorizontalContentAlignment="Center"
-                                    VerticalContentAlignment="Center" />
-    </sheet:SpreadsheetVisual.MergedCellStyle>
-</sheet:SpreadsheetVisual>
-```
-
-```csharp
-// 代码合并单独设置（只覆写传入的属性，未设置的自动回退到全局 MergedCellStyle，绝不冲突）
-Sheet.ConfigureCellMerges<OrderItem>(m =>
-{
-    // ① 没写样式 -> 完全沿用全局 MergedCellStyle
-    m.Merge(0, 3, "CustomerCode", "DeliveryDate");
-
-    // ② 只改背景色（支持 Brush、Color 或十六进制字符串如 "#ef84e4"）-> 字号、前景色、加粗、对齐继续沿用全局
-    m.Merge(3, 3, "CustomerCode", "DeliveryDate")
-        .Background("#ef84e4");
-
-    // ③ 独立设置字号、颜色、取消加粗、靠右贴底 -> 背景色继续沿用全局
-    m.Merge(6, 3, "CustomerCode", "DeliveryDate")
-        .FontSize(16)
-        .Foreground("#86efac")
-        .Bold(false)
-        .Align(HorizontalAlignment.Right, VerticalAlignment.Bottom)
-        .DisplayText("重点汇总");
+    // 顺序访问当前筛选/排序后的每一行
 });
 ```
 
-> **逐属性无冲突回退顺序**：单块代码样式 → 全局 `MergedCellStyle` → 列样式（`SheetColumn`）→ 表格默认样式。
+---
 
-### 8.5 标准 WPF 零开销控件列、异步图片列与自定义 `<DataTemplate>` 模板列
+## 第 3 章：统一列与多级表头系统（`Columns`）
 
-完全对齐标准 WPF `DataGrid` 的列写法，内置 8 类零开销自绘列：`SheetTextColumn`、`SheetButtonColumn`、`SheetCheckBoxColumn`、`SheetComboBoxColumn`、`SheetDatePickerColumn`、`SheetToggleSwitchColumn`、`SheetProgressBarColumn`、`SheetImageColumn`（支持 `byte[]` / `string` 路径 / `Uri` / `ImageSource` 异步解码缓存、悬停放大预览与 XLSX/WPS 嵌图回环），以及全面开放的 `SheetTemplateColumn`：
-- 常见按钮/勾选/下拉/日期/开关/进度条模板在加载时一次性编译为底层 `DrawingVisual` 自绘指令（**0 真实控件、百万行滚动依然 600+ FPS**）；
-- 含任意自定义 WPF 控件（如 `Slider`、`Border` 徽章、自定义 UserControl 等）的 `<DataTemplate>` 自动启用**视口虚拟化容器池**，只为当前可见行按需挂载并回收复用；
-- 全部控件列均支持与单元格合并、深浅主题自动换肤以及 XLSX 样式/数据验证/条件格式/嵌图导出无缝联动。
+LightExcel 将**单级列**与**多级分组表头**统一收口到同一个 `Columns` 属性（类型 `SheetColumnCollection`），彻底杜绝两套属性冲突。
+
+### 3.1 单级列：XAML 与 C# 写法
+
+**XAML 写法**（同时支持 `BindingPath="OrderNo"` 与标准 WPF `Binding="{Binding OrderNo, StringFormat={}{0:N2}}"`）：
 
 ```xml
-<sheet:SpreadsheetVisual x:Name="Sheet" ItemsSource="{Binding Orders}" IsReadOnly="False">
+<sheet:SpreadsheetVisual.Columns>
+    <sheet:SheetColumn Header="订单号" BindingPath="OrderNo" Width="130" IsReadOnly="True" />
+    <sheet:SheetColumn Header="金额" Binding="{Binding Amount, StringFormat={}{0:N2}}" Width="120" HorizontalContentAlignment="Right" />
+</sheet:SpreadsheetVisual.Columns>
+```
+
+**C# 后台写法**（使用 `using (columns.BeginUpdate())` 批量添加数十列仅合并刷新 1 次）：
+
+```csharp
+var columns = Sheet.Columns;
+using (columns.BeginUpdate())
+{
+    columns.Clear();
+    columns.Add(new SheetColumn { Header = "订单号", BindingPath = nameof(OrderItem.OrderNo), Width = 130, IsReadOnly = true });
+    columns.Add(new SheetColumn { Header = "客户名称", BindingPath = nameof(OrderItem.Customer), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 120 });
+    columns.Add(new SheetColumn { Header = "下单日期", BindingPath = nameof(OrderItem.OrderDate), Width = 110, StringFormat = "{0:yyyy-MM-dd}" });
+    columns.Add(new SheetColumn { Header = "金额", BindingPath = nameof(OrderItem.Amount), Width = 120, StringFormat = "{0:N2}", HorizontalContentAlignment = HorizontalAlignment.Right });
+}
+```
+
+### 3.2 多级分组表头（三种等价写法，支持任意层级）
+
+**方式 A：XAML 嵌套 `<sheet:SheetColumnGroup>`（层级一目了然，推荐）**
+
+```xml
+<sheet:SpreadsheetVisual.Columns>
+    <sheet:SheetColumn Header="订单号" BindingPath="OrderNo" Width="130" IsReadOnly="True" />
+    <sheet:SheetColumnGroup Header="订单信息">
+        <sheet:SheetColumnGroup Header="客户资料">
+            <sheet:SheetColumn Header="客户编码" BindingPath="CustCode" Width="100" />
+            <sheet:SheetColumn Header="客户名称" BindingPath="CustName" Width="160" />
+        </sheet:SheetColumnGroup>
+        <sheet:SheetColumnGroup Header="交期与状态">
+            <sheet:SheetColumn Header="交货日期" BindingPath="DeliveryDate" Width="110" StringFormat="{}{0:yyyy-MM-dd}" />
+            <sheet:SheetColumn Header="状态" BindingPath="OrderStatus" Width="90" />
+        </sheet:SheetColumnGroup>
+    </sheet:SheetColumnGroup>
+</sheet:SpreadsheetVisual.Columns>
+```
+
+**方式 B：XAML 平铺路径 `HeaderGroup="一级/二级"`（适合快速给旧单级列加分组）**
+
+```xml
+<sheet:SheetColumn Header="客户编码" BindingPath="CustCode" HeaderGroup="订单信息/客户资料" Width="100" />
+<sheet:SheetColumn Header="客户名称" BindingPath="CustName" HeaderGroup="订单信息/客户资料" Width="160" />
+```
+
+**方式 C：C# / ViewModel 流式 `.AddGroup(...)`（支持绑定 `Columns="{Binding OrderColumns}"`）**
+
+```csharp
+var cols = new SheetColumnCollection();
+cols.Add(new SheetColumn { Header = "订单号", BindingPath = nameof(Order.OrderNo), Width = 130, IsReadOnly = true, IsRowKey = true });
+cols.AddGroup("订单信息", g =>
+{
+    g.AddGroup("客户资料", sub =>
+    {
+        sub.Add(new SheetColumn { Header = "客户编码", BindingPath = nameof(Order.CustCode), Width = 100 });
+        sub.Add(new SheetColumn { Header = "客户名称", BindingPath = nameof(Order.CustName), Width = 160 });
+    });
+    g.Add(new SheetColumn { Header = "订单状态", BindingPath = nameof(Order.OrderStatus), Width = 90 });
+});
+```
+
+### 3.3 列宽自适应、冻结列、行号与显隐
+
+- **列宽模式**：
+  - 固定像素：`Width="120"`
+  - 自动按内容适配：`Width="Auto"`
+  - 星号比例分配：`Width="*"`、`Width="2*"`（配合 `MinWidth` / `MaxWidth` 约束，视口缩小时不挤死、放大时自动铺满，无多余空白）
+- **冻结列**：`FrozenColumnCount="2"` 锁定左侧前 2 列不随横向滚动移动。
+- **自动行号**：`ShowRowNumbers="True"`（默认 `True`）在左侧显示 1 起始行号；设为 `False` 可隐藏行号列。
+- **隐藏列**：设置 `column.Visibility = Visibility.Collapsed` 即可动态隐藏，分组表头会自动重新计算跨度。
+
+### 3.4 `SheetColumn` 全量属性速查
+
+| 属性 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `Header` | `string` | `""` | 列标题文本 |
+| `HeaderGroup` | `string?` | `null` | 平铺多级表头路径，以 `/` 分隔（如 `"订单信息/客户资料"`） |
+| `BindingPath` / `Binding` | `string` / `BindingBase?` | `""` / `null` | 绑定字段名或 WPF `Binding`（支持 `Converter`、`StringFormat`） |
+| `StringFormat` | `string?` | `null` | 显示格式字符串（如 `"{0:yyyy-MM-dd}"`、`"{0:N2}"`） |
+| `ColumnKey` | `string?` | `null` | 稳定列标识（列标题或字段重名时用于布局记忆与列样式定位） |
+| `IsRowKey` | `bool` | `false` | 标记该列为业务行主键（免配整表 `MergeKeyPath`，供固定合并与导入追踪使用） |
+| `Width` / `MinWidth` / `MaxWidth` | `DataGridLength` / `double` | `Auto`/默认 | 支持像素、`Auto`、`*`/`2*` 及最小/最大宽度限制 |
+| `Visibility` | `Visibility` | `Visible` | 控制该列显示或折叠隐藏 |
+| `DisplayIndex` | `int` | `-1` | 显示列序号 |
+| `IsReadOnly` | `bool` | `false` | 该列是否禁止编辑、粘贴与拖拽填充 |
+| `CanUserSort` / `SortMemberPath` / `SortDirection` | `bool` / `string?` / `ListSortDirection?` | `true` / `null` / `null` | 控制列排序开关、实际排序字段与排序方向 |
+| `CanUserFilter` / `CanUserReorder` / `CanUserResize` / `CanUserHide` | `bool` | `true` | 单列维度的筛选、拖列、调宽与隐藏权限 |
+| `HorizontalContentAlignment` / `VerticalContentAlignment` | `HorizontalAlignment?` / `VerticalAlignment?` | `null` | 单列数据单元格对齐（`null` 沿用整表默认） |
+| `HeaderHorizontalContentAlignment` / `HeaderVerticalContentAlignment` | `HorizontalAlignment?` / `VerticalAlignment?` | `null` | 单列表头对齐 |
+| `SummaryType` / `SummaryFormat` / `SummaryText` | `SheetSummaryType` / `string?` | `None` / `null` | 声明式底部汇总类型（`Count`/`Sum`/`Average`/`Min`/`Max`/`CountDistinct`）、格式与静态文案 |
+| `MergePolicy` / `MergeParentPath` / `MergeComparison` | 枚举 / `string?` | `None` / `null` / `Ordinal` | 自动合并策略（`None`/`SameValue`/`WithinParentGroup`）、上级分组字段与比较方式 |
+| `CellStyle` / `ElementStyle` / `HeaderStyle` | `Style?` | `null` | 单列 WPF 样式覆写 |
+
+---
+
+## 第 4 章：内置零开销格内控件列与自定义模板
+
+LightExcel 内置 **8 种原生 `DrawingVisual` 零控件自绘列**（百万行不创建任何 WPF 子控件，滚动帧率与纯文本几乎一致）以及 **1 种视口虚拟化自定义模板列**：
+
+### 4.1 9 类标准列一览
+
+| 列类型 | 渲染机制 | 核心特性 |
+| :--- | :--- | :--- |
+| `SheetTextColumn` | `DrawingVisual` | 标准文本列，等价于 `SheetColumn` |
+| `SheetCheckBoxColumn` | `DrawingVisual` | 矢量勾选框，支持 `IsThreeState="True"`、单击即切、支持高亮色 `AccentColor` |
+| `SheetToggleSwitchColumn` | `DrawingVisual` | 现代胶囊开关，支持 `OnText="启用"` / `OffText="停用"` 与 `AccentColor` |
+| `SheetComboBoxColumn` | 按需弹层 | 静态列表 `ItemsSource` 或行级联动下拉 `ItemsSelector`（仅点击时弹出浮层） |
+| `SheetDatePickerColumn` | 按需弹层 | 日期选择列，点击弹出日历浮层，支持 `StringFormat` |
+| `SheetProgressBarColumn` | `DrawingVisual` | 矢量圆角进度条，支持 `Minimum`/`Maximum`/`ShowText`/`TextFormat`/`AccentColor` |
+| `SheetButtonColumn` | `DrawingVisual` | 单按钮快捷写法或嵌套多个 `<sheet:SheetCellButton>`，支持 `Primary`/`Success`/`Warning`/`Danger`/`Outline`/`Link` 7 种风格与 `Command` 绑定 |
+| `SheetImageColumn` | `DrawingVisual` | 异步解码+缓存缩略图，支持 `ImageSource`、`Uri`、本地路径与 `byte[]`，支持 `Stretch`、`CornerRadius`、`ImageWidth`/`ImageHeight` |
+| `SheetTemplateColumn` | 视口容器池 | 标准 WPF `<DataTemplate>`（仅创建可见行数量的容器，滚动自动复用，零泄漏） |
+
+### 4.2 格内控件列完整 XAML 案例
+
+```xml
+<sheet:SpreadsheetVisual ItemsSource="{Binding Orders}"
+                         IsReadOnly="False"
+                         CellButtonClicked="OnCellButtonClicked">
     <sheet:SpreadsheetVisual.Columns>
-        <sheet:SheetTextColumn Header="订单号" Binding="{Binding OrderNo}" Width="120" />
-        <sheet:SheetImageColumn Header="版面图" Binding="{Binding PreviewImage}" Width="72" />
-        <sheet:SheetCheckBoxColumn Header="勾选" Binding="{Binding IsActive}" Width="65" AccentColor="#ef84e4" />
-        <sheet:SheetToggleSwitchColumn Header="排产" Binding="{Binding AutoSchedule}" Width="90" OnText="开" OffText="关" />
-        <sheet:SheetComboBoxColumn Header="状态" SelectedItemBinding="{Binding Status}"
-                                   ItemsSource="{Binding StatusOptions}" Width="110" />
-        <sheet:SheetDatePickerColumn Header="交期" Binding="{Binding DeliveryDate}" Width="120" />
-        <sheet:SheetProgressBarColumn Header="完工率" Binding="{Binding Progress}" Width="120" AccentColor="#22c55e" />
-        <sheet:SheetButtonColumn Header="详情" ButtonText="查看" Width="76"
-                                 Command="{Binding DataContext.ViewCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
-        <sheet:SheetTemplateColumn Header="操作" Width="170">
+        <sheet:SheetTextColumn Header="订单号" Binding="{Binding OrderNo}" Width="120" IsReadOnly="True" />
+        <sheet:SheetCheckBoxColumn Header="已审核" Binding="{Binding IsApproved}" IsThreeState="False" AccentColor="#38BDF8" Width="72" />
+        <sheet:SheetToggleSwitchColumn Header="加急" Binding="{Binding IsUrgent}" OnText="开" OffText="关" AccentColor="#22C55E" Width="84" />
+        <sheet:SheetComboBoxColumn Header="状态" Binding="{Binding Status}" ItemsSource="{Binding DataContext.StatusOptions, RelativeSource={RelativeSource AncestorType=UserControl}}" Width="100" />
+        <sheet:SheetDatePickerColumn Header="交期" Binding="{Binding DeliveryDate}" StringFormat="{}{0:yyyy-MM-dd}" Width="115" />
+        <sheet:SheetProgressBarColumn Header="完工率" Binding="{Binding Progress}" Minimum="0" Maximum="100" TextFormat="{}{0:0}%" AccentColor="#3B82F6" Width="120" />
+        <sheet:SheetImageColumn Header="样图" Binding="{Binding ThumbnailPath}" ImageWidth="24" ImageHeight="24" CornerRadius="4" Width="64" />
+
+        <!-- 单按钮极简写法（直接绑定 VM 命令，CommandParameter 默认传当前行对象） -->
+        <sheet:SheetButtonColumn Header="详情" Content="查看" ButtonStyle="Primary"
+                                 Command="{Binding DataContext.OpenDetailCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                 Width="78" />
+
+        <!-- 多按钮并排写法（支持按行动态隐藏/禁用） -->
+        <sheet:SheetButtonColumn Header="操作" Width="136">
+            <sheet:SheetCellButton Key="edit" Text="编辑" ButtonStyle="Outline"
+                                   Command="{Binding DataContext.EditCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+            <sheet:SheetCellButton Key="del" Text="删除" ButtonStyle="Danger"
+                                   Command="{Binding DataContext.DeleteCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+        </sheet:SheetButtonColumn>
+
+        <!-- 自定义 DataTemplate（仅对可见行创建容器，自动复用） -->
+        <sheet:SheetTemplateColumn Header="自定义标签" Width="110">
             <sheet:SheetTemplateColumn.CellTemplate>
                 <DataTemplate>
-                    <StackPanel Orientation="Horizontal">
-                        <Button Content="编辑"
-                                Command="{Binding DataContext.EditCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                CommandParameter="{Binding}" />
-                        <Button Content="删除" Background="#ef84e4" Foreground="White"
-                                Command="{Binding DataContext.DeleteCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                CommandParameter="{Binding}" />
-                    </StackPanel>
+                    <Border Background="#2238BDF8" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Priority}" Foreground="#38BDF8" HorizontalAlignment="Center" />
+                    </Border>
                 </DataTemplate>
             </sheet:SheetTemplateColumn.CellTemplate>
         </sheet:SheetTemplateColumn>
@@ -670,291 +339,808 @@ Sheet.ConfigureCellMerges<OrderItem>(m =>
 </sheet:SpreadsheetVisual>
 ```
 
----
-
-## 9. 内置「表格设置...」、列管理与布局记忆
-
-自 `v3.1.55–v3.1.74` 起，`CanUserOpenTableSettings`、`CanUserHideColumns` 与 `SaveTableSettings` **默认均为 `True`**，开箱即用：
-
-```xml
-<!-- 单表页面：无需额外配置，自动按页面类型保存与恢复 -->
-<sheet:SpreadsheetVisual ItemsSource="{Binding Orders}"
-                         Columns="{Binding OrderColumns}" />
-
-<!-- 同一页面存在 2 个及以上表格控件时：必须为每个表格设置唯一 x:Name（或 SettingsKey），否则编译期报 LE0001 -->
-<sheet:SpreadsheetVisual x:Name="OrdersSheet" ItemsSource="{Binding Orders}" />
-<sheet:SpreadsheetVisual x:Name="DetailSheet" ItemsSource="{Binding Details}" />
-```
-
-- **单一列头右键入口**：右键列头点击「**表格设置...**」打开统一皇家蓝/浅色 Apple 风格无阴影弹窗（数据行与汇总行右键保持纯净），包含：
-  - **排版与样式**：按 **「全部统一 / 表头区 / 数据区 / 汇总行」** 调节字号、行高与水平/垂直对齐（多级表头下自动区分「叶表头 / 上层分组 / 指定单列」）；在「全部统一 → 视图布局」中支持调节冻结列数以及「拖拽调整列顺序」「拖拽调整列宽」开关。
-  - **列管理**：搜索列、勾选显隐、Apple 物理浮起卡片拖拽排序、按分区批量配置单列对齐与一键重置列序。
-- **按需显隐零误导**：关闭 `CanUserHideColumns` 自动隐藏「列管理」页签；未配置汇总行的表格自动隐藏「汇总行」分区；已隐藏的列自动从「指定单列」对齐下拉框中移除。
-- **同页多表严格防串（`LE0001` / `LE0002`）**：单表页面可不写 `x:Name`（兼容按钮列、模板列及无绑定列）；同一 XAML 页面（含 `TabControl` 不同页签）出现多个表格且开启记忆时，由内置 MSBuild 任务 + Roslyn 分析器 + 运行期校验强制要求设置唯一 `x:Name`（或 `SettingsKey`），如不需要记忆可显式设 `SaveTableSettings="False"`。
-- **内存布局缓存 + 异步落盘 + 首帧前应用（v3.1.87+）**：布局配置常驻进程内存并写穿异步落盘，支持 `FileSystemWatcher` 外部感知；切页或打开时在首帧前（`DataBind`）同步生效零跳变。可在 `App.OnStartup` 调用 `SpreadsheetVisual.PreloadTableSettings()` 启动静默预热；配合 `SpreadsheetVisual.DefaultTheme` / `SetGlobalTheme(...)` / `ToggleGlobalTheme()` 一键切换全局深浅主题。
-- **禁止隐藏关键列 & 代码读写**：在列上设 `c.CanUserHide = false`；代码侧提供 `OpenTableSettings()`、`GetTableSettings()`、`ApplyTableSettings(...)`、`ResetTableSettings()` 与 `TableSettingsChanged` 事件。
+> **代码事件回调**：如果不绑 `Command`，也可以直接监听 `CellButtonClicked`，从 `e.ButtonKey`、`e.RowItem`、`e.RowIndex` 获取点击的按钮与数据行。
 
 ---
 
-## 10. Excel (`.xlsx`) 与 CSV 高速导入导出
+## 第 5 章：统一运行期数据操作中枢（`SheetController`）
 
-安装 `LightExcel.DataExchange` 后采用零 DOM 分块直写 UTF-8 XML 流式引擎：
-- **零 DOM 样式还原（`XlsxStyleMode`）**：默认 `LightPrint`（浅色打印友好底 + 保留 `RowStyle`/`ColumnStyles` 业务条件着色，自动保证白底可读对比度，浅色主题下等价于 1:1 还原）；设为 `MatchView` 可 **1:1 严格还原深/浅色完整页面主题**（含表头、斑马纹、网格边框、对齐、半透明色 Porter-Duff 混色）；设为 `None` 走纯数据极限通道。同步自动输出 `<cols>` 列宽、行高、日期/数字 `StringFormat`（消除日期 `####`）与冻结窗格（`FreezePanes`）。10 万行 × 20 列（200 万格）带条件着色流式导出仅约 **1.07 s**（`styles.xml` 去重后仅几十个 `cellXfs`）；
-- **数据合并默认关闭**：`CellMergeMode` 默认 `Flat`（平铺全数据，方便二次筛选透视），需要导出数据合并时显式传 `CellMergeExportMode.CurrentView`；
-- **6 类语义控件列「可编辑导出 + 无损回环导入」（`v3.1.33`）**：
-  - **下拉列（`SheetComboBoxColumn`）**：写入 Excel 原生 `<dataValidation type="list">` 下拉列表（`IncludeDataValidations = true`），点击单元格即可下拉改选；
-  - **日期列（`SheetDatePickerColumn`）**：自动 `yyyy-mm-dd` 格式 + Excel 原生日期校验；
-  - **勾选框列（`SheetCheckBoxColumn`）**：默认导出 `☑`/`☐` + **原生下拉列表**（点击即可切换，不用手打符号）+ **实时 `<dxf>` 条件格式**（Excel 内切换即刻变色）；`ImportAsync` 自动将 `☑`/`☐` 还原回 `bool`；
-  - **开关列（`SheetToggleSwitchColumn`）**：有 `OnText`/`OffText` 时导出 `开`/`关` + **原生下拉列表** + **实时 `<dxf>` 绿/灰变色**；`ImportAsync` 自动按列 `OnText`/`OffText` 还原回 `bool`；
-  - **进度条列（`SheetProgressBarColumn`）**：Excel 原生 `<dataBar>` 数据条 + 加粗 `0"%"`（Excel 内修改数字进度条实时伸缩，导入无损还原数值）；
-  - **图片列（`SheetImageColumn`）**：默认真图嵌入单元格（`IncludeImages = true`，上限 `MaxEmbeddedImages = 2000`），按 SHA256 去重；导入时（`ImportImages = true`）同时支持从 **Excel `DrawingsPart` 锚定图**与 **WPS `xl/cellimages.xml`（`=DISPIMG`）**读取替换后的新图片并写入 `byte[]` / `ImageSource` 绑定属性（无绑定静态图列导入自动跳过）；
-  - **按钮列 & 无绑定模板列**：默认自动排除（`ExcludeActionColumns = true`），重新 `ImportAsync` 自动兼容缺失的操作列，无 `ColumnCountMismatch`。
-- **百万行开箱导出**：120 万行 × 20 列（2,400 万格）XLSX 导出约 **6.86 s**；100 万行 × 20 列 CSV 导出约 **1.7–3.2 s**；
-- **超 104.8 万行自动多 Sheet 拆分**：XLSX 导出行数超过 Excel 单表上限（1,048,576 行）时，自动拆分为 `Sheet1`、`Sheet1_2`、`Sheet1_3`… 并在每张表重复表头与按页裁剪合并块，不再报行上限错误；
-- **百万行开箱导入**：默认 `FileImportOptions` 上限已支持 **200 万行 / 1 亿单元格**（100 万行 × 20 列 CSV 默认导入约 **7.8 s**）。
+当页面同时需要**复杂汇总 + 动态合并 + 增量写库 + Excel 导入导出**时，使用 **`SheetController<TRow>`**（强类型）或 **`SheetController`**（无实体列式表 / DataTable），可让 ViewModel **零接触 UI 控件**（彻底告别 `CommandParameter="{Binding ElementName=Sheet}"`）。
+
+### 5.1 ViewModel 写法（一处收拢四项能力）
 
 ```csharp
+using LightExcel.Controls;
 using LightExcel.DataExchange;
 
-// 1. 导出当前筛选、排序视图（默认 LightPrint 浅色打印友好 + 保留条件色；数据区默认不合并）
-await Sheet.ExportAsync("Orders-View.xlsx", new FileExportOptions { Overwrite = true });
-
-// 1b. 1:1 完整还原深色/浅色当前页面样式
-await Sheet.ExportAsync("Orders-1to1.xlsx", new FileExportOptions
+public class OrdersViewModel
 {
-    Overwrite = true,
-    StyleMode = XlsxStyleMode.MatchView
-});
+    public ObservableCollection<OrderItem> SourceOrders { get; set; } = [];
+    public SheetColumnCollection OrderColumns { get; } = BuildColumns();
 
-// 1c. 百万~千万行极限纯数据导出（跳过样式采样）
-await Sheet.ExportAsync("Orders-Raw.xlsx", new FileExportOptions
-{
-    Overwrite = true,
-    StyleMode = XlsxStyleMode.None
-});
+    // 一个中枢对象同时管：汇总 + 合并 + 变更追踪 + 导入导出
+    public SheetController<OrderItem> SheetOps { get; }
 
-// 2. 导出当前合并视图（多级表头 + 数据区合并 + ConfigureCellMerges 的计算结果一并写入 Excel）
-await Sheet.ExportAsync("Orders-Merged.xlsx", new FileExportOptions
-{
-    Overwrite = true,
-    CellMergeMode = CellMergeExportMode.CurrentView
-});
-
-// 3. 导出为 CSV
-await Sheet.ExportAsync("Orders.csv", new FileExportOptions { Format = SpreadsheetFileFormat.Csv, Overwrite = true });
-
-// 4. 导出全部源数据（不受当前界面筛选影响）
-await SpreadsheetFiles.ExportAsync(OrderColumns, Orders, "Orders-All.xlsx", new FileExportOptions { Overwrite = true });
-
-// 5. 泛型导入 Excel / CSV 到业务集合
-await Sheet.ImportAsync<OrderItem>("Orders-View.xlsx", importedList =>
-{
-    Orders.Clear();
-    foreach (var item in importedList) Orders.Add(item);
-});
-```
-
----
-
-## 11. 列式纯内存表：自适应零 GC 压缩与 LINQ 风格增删改查（`ColumnarSheetTable`）
-
-当数据量达到 **100 万–1000 万行**（特别是 50–100 列的 ERP / MES 宽表）、希望同时拥有**极限低内存 + 100% 本地全功能交互**时，使用内置高密度列式表 `ColumnarSheetTable` 直接绑定给 `ItemsSource`，自动解锁零装箱渲染、多核并行筛选/排序/查找（200 万行筛选弹窗仅 **2 ms**）、编辑撤销、动态样式与自动/代码合并。
-
-### 一行直读数据库 / 集合 / DataTable（全自动自适应压缩）
-
-内部按列数据分布自动单向升宽、**零精度损失**且在托管堆上 **0 个细胞级对象引用**：
-- **文本列**：`byte 1B → ushort 2B → int 4B` 字典；高基数自动切 16 MiB 分块零 GC `Utf8Arena`；
-- **`double` 列**：`byte 1B → ushort 2B` 字典 → 无锁原生 `double[]`（IEEE-754 精确去重）；
-- **`int` / `long` / `DateTime` 列**：分别自动 `2B→4B`、`2B→4B→8B`（支持 ±922 京）、`4B纯日期→8B DateTime`。
-
-实测真实 **1.42 GB SQLite（200 万行 × 100 列 = 2 亿格）** 全量载入仅占 **~427 MB**（比 POCO 省 ~91%，`DataTable` 约 12 GB OOM）。
-
-```csharp
-using LightExcel.Models;
-
-// 方式 A（有实体类，推荐）：返回强类型 ColumnarSheetTable<CorrugatedOrder>（零 POCO 实例化，直接写强类型 LINQ）
-using var reader = cmd.ExecuteReader();
-var table = ColumnarSheetTable.Load<CorrugatedOrder>(reader, initialCapacity: 2_000_000);
-// 已有集合也可以一行转：var table = ColumnarSheetTable.From(ordersList);
-
-// 方式 B（无实体类）：直接按 SQL 原始字段名建表，完全无需实体类
-var rawTable = ColumnarSheetTable.Load(reader); // 或 ColumnarSheetTable.From(dataTable)
-
-// 多连接并行读库（可选）：CreateFromReaderSchema<T> + ResizeRows + 多线程 ReadRowFromReader(row, reader)
-
-Sheet.ItemsSource = table; // 直接绑定，全功能通用
-```
-
-### 纯 LINQ 风格增删改查与统计（有实体强类型 / 无实体列名双支持，零装箱）
-
-```csharp
-// ===== 有实体类（Load<T> / From<T> 返回 ColumnarSheetTable<T>）：全智能提示、零字符串、列号静态固化 =====
-table.Set(x => x.BoardThickness, v => v * 1.13);                                    // 整列 O(distinct) < 1 ms
-table.Where(x => x.Flute == "BC").Set(x => x.Flute, "特强BC");                      // 单列等值 O(distinct) < 1 ms
-table.Where(x => x.Priority == "加急" && x.Layers == 7)
-     .Set(x => x.BoxW, v => v + 50)
-     .Set(x => x.OrderStatus, "加急处理中");
-table.Set("CalcArea", "计算面积", x => x.BoxL * x.BoxW / 1_000_000.0);              // 不存在自动新建计算列
-table.AddRow(new CorrugatedOrder { OrderNo = "ORD-NEW-001", Flute = "BC", Layers = 5 });
-int    deleted   = table.Where(x => x.OrderStatus == "已完成").Delete();            // 删 144.6 万行 43.2 ms
-double sumW      = table.Where(x => x.Priority == "加急").Sum(x => x.BoxW);
-int    distinctN = table.DistinctCount(x => x.OrderNo);                             // 零装箱去重计数
-string? orderNo  = table.Get(rowIndex, x => x.OrderNo);                             // 强类型读单格
-
-// ===== 无实体类（Load(reader) 返回 ColumnarSheetTable）：直接按列名操作（内置运行时严格类型校验） =====
-rawTable.Where(r => r["flute"] == "BC").Set("flute", "特强BC");
-rawTable.Set("calc_area", "计算面积", r => r["box_l"] * r["box_w"] / 1_000_000.0);
-double sumRaw = rawTable.Where(r => r["priority"] == "加急").Sum(r => r["box_w"]);
-int    delRaw = rawTable.Where(r => r["order_status"] == "已完成").Delete();
-rawTable.RemoveColumn("calc_area");
-// 若误写类型（如 r["box_w"] == "你好"、Set("box_w", "你好")、Sum("flute")），立即抛清晰中文 InvalidOperationException 提示真实类型，绝不静默查出 0 行
-```
-
-> 亦保留底层手写建列 + `Span<T>` 直写（`AddInt32Column` / `AddDictionaryStringColumn` / `GetInt32Span`）供极致自定义构建使用。
-
----
-
-## 12. 千万～亿级超大数据 LRU 按需分页（`PagedSheetDataSource`）与三档选型
-
-### 三档数据接入如何选型？
-
-| 数据规模 | 推荐接入方式 | 本地筛选 / 排序 / 查找 / 合并 / 编辑 / 汇总 | 内存占用 |
-| --- | --- | --- | --- |
-| **1 ～ 500 万行**<br>（99% 桌面业务） | **`ItemsSource`**（`List<T>` / `ObservableCollection<T>` / `DataTable.DefaultView`） | **全部 100% 原生支持** | 随对象数线性增长 |
-| **100 万 ～ 1,000 万行**<br>（宽表 / 又要全功能又要省内存） | **`ColumnarSheetTable`**（仍绑定 `ItemsSource`，支持一行 `Load(reader)` + LINQ 增删改查） | **全部 100% 原生支持**（筛选弹窗 **2 ms**、批量删 144 万行 **43 ms**） | **极省**（200 万 × 100 列 **~427 MB**，1,000 万 × 20 列 `< 1 GiB`） |
-| **1,000 万 ～ 1 亿+ 行**<br>（内存装不下 / 远端数据库） | **`ItemsSource = PagedSheetDataSource`**（标准双向链表 LRU 分页） | 筛选 / 排序 / 查找 / 汇总需**下推数据库 SQL**，控件负责恒定内存视口浏览 | **恒定几百 KB ～ 几 MB**（与总行数无关） |
-
-### 适用场景与功能边界（重要）
-
-- **工作原理**：`PagedSheetDataSource` 内部使用标准 **双向链表 + 哈希表 LRU** 常驻页缓存，内存里永远只保留当前屏幕附近最近访问的若干页（如 8 页 × 128 行 = 1,024 行）；滚出热区的冷页自动淘汰，快速拖滚动条时自动取消过期异步读页请求。
-- **原生支持**：千万～亿行丝滑滚动、冻结列、列宽调整、列拖动、只读复制、切页卸载/重载自动恢复、`FirstVisibleRow` 双向绑定。
-- **明确边界（行业通用限制）**：由于未加载的数千万行不在本机内存中，**本地全表筛选、本地排序、本地 Ctrl+F 查找、本地全表汇总行、本地数据区合并与格内编辑**在分页模式下不可用。业务需要筛选/排序/查找时，请将条件以 `WHERE` / `ORDER BY` 下推至数据库或后端接口，重新创建 `PagedSheetDataSource` 赋给 `ItemsSource` 即可。
-
-### 纯 MVVM 完整接入示例（零 code-behind）
-
-**1. 实现 `ISheetPageProvider`（按页从数据库/接口读取文本）：**
-
-```csharp
-using LightExcel.Models;
-
-public sealed class SqlOrderPageProvider : ISheetPageProvider
-{
-    private readonly string[] _headers = ["订单号", "客户名称", "订单状态", "金额"];
-    public int RowCount { get; }          // 例如 SELECT COUNT(*) 得到的 50,000,000
-    public int ColumnCount => _headers.Length;
-    public string GetColumnHeader(int column) => _headers[column];
-
-    public SqlOrderPageProvider(int totalRows) => RowCount = totalRows;
-
-    public async ValueTask<SheetPage> ReadPageAsync(SheetPageRequest request, CancellationToken ct)
+    public OrdersViewModel()
     {
-        // 按 request.FirstRow (OFFSET) 和 request.RowCount (FETCH/LIMIT) 查询一页
-        var cells = new string[request.RowCount * request.ColumnCount];
-        for (int r = 0; r < request.RowCount; r++)
+        SheetOps = new SheetController<OrderItem>
         {
-            ct.ThrowIfCancellationRequested();
-            int row = request.FirstRow + r;
-            int offset = r * request.ColumnCount;
-            cells[offset + 0] = $"ORD-{row + 1:D9}";
-            cells[offset + 1] = "示例客户";
-            cells[offset + 2] = "已完成";
-            cells[offset + 3] = "1280.00";
+            TrackChanges = true,          // 自动追踪增删改，用于增量写回数据库
+            ShowUnsavedIndicators = true  // 未保存格左上角显示轻微蓝色角标
         }
-        return new SheetPage(request, cells);
+        .SetSummary((view, ct) => new
+        {
+            OrderNo = $"共 {view.RowCount:N0} 单",
+            Quantity = view.SumInt64(nameof(OrderItem.Quantity), ct),
+            Amount = view.SumDecimal(nameof(OrderItem.Amount), ct)
+        });
     }
+
+    // 1. 动态应用强类型流式合并
+    public void ApplyMerge() => SheetOps.Merge(m => m
+        .WhenSame(o => o.Customer, g => g
+            .Merge(o => o.Customer)
+            .Merge(o => o.Amount).Sum(format: "小计 #,##0.00")));
+
+    public void ClearMerge() => SheetOps.ClearMerges();
+
+    // 2. 纯 MVVM 零控件导出（无需传入 SpreadsheetVisual）
+    public Task ExportCurrentViewAsync() => SheetOps.ExportViewAsync(new FileExportOptions
+    {
+        StyleMode = XlsxStyleMode.LightPrint,
+        CellMergeMode = CellMergeExportMode.CurrentView
+    });
+
+    public Task ExportAllSourceAsync() => SheetOps.ExportSourceAsync();
+
+    public Task ImportExcelAsync() => SheetOps.ImportAsync(rows => SourceOrders = rows);
+
+    // 3. 保存增量修改到数据库并清脏
+    public async Task SaveToDatabaseAsync()
+    {
+        if (!SheetOps.HasChanges) return;
+        var diff = SheetOps.GetChanges(); // 强类型 SheetChangeSet<OrderItem>
+        await _repository.SaveChangesAsync(diff);
+        SheetOps.AcceptChanges();
+    }
+
+    public void DiscardChanges() => SheetOps.RejectChanges();
 }
 ```
 
-**2. ViewModel 中创建 `PagedSheetDataSource` 并暴露 `PagedSource` 与 `CurrentFirstRow`：**
-
-```csharp
-using LightExcel.Memory;
-using LightExcel.Models;
-
-var provider = new SqlOrderPageProvider(totalRows: 10_000_000);
-var options = new PagedSheetOptions(
-    PageRows: 128,                      // 每页 128 行
-    MaximumResidentPages: 8,            // LRU 最多常驻 8 页（超出自动淘汰最久未用页）
-    EstimatedByteBudget: 2 * 1024 * 1024);
-
-// 注意：需传入与控件一致的内存预算（默认 EngineMemoryBudget.Shared）
-PagedSource = new PagedSheetDataSource(provider, options, EngineMemoryBudget.Shared);
-
-// 随时通过 PagedSource.Statistics 观测常驻页数、累计加载页与 LRU 已淘汰页数：
-// var stats = PagedSource.Statistics; // ResidentPages / LoadedPages / DiscardedPages / EstimatedResidentBytes
-```
-
-**3. XAML 直接一行绑定（支持切页保活与行号双向滚动）：**
+### 5.2 对应 XAML（清爽极简）
 
 ```xml
-<sheet:SpreadsheetVisual ItemsSource="{Binding PagedSource}"
-                         FirstVisibleRow="{Binding CurrentFirstRow, Mode=TwoWay}"
-                         IsReadOnly="True"
-                         FrozenColumnCount="1"
-                         CanUserCopyPaste="True">
+<sheet:SpreadsheetVisual ItemsSource="{Binding SourceOrders}"
+                         Columns="{Binding OrderColumns}"
+                         Controller="{Binding SheetOps}"
+                         IsReadOnly="False" />
+```
+
+> **提示**：
+> - `SheetController` 实现了 `INotifyPropertyChanged`，按钮可直接绑定 `IsEnabled="{Binding SheetOps.HasChanges}"`，状态栏可直接绑定 `Text="{Binding SheetOps.ChangedRowCount}"`。
+> - 对于无实体 `ColumnarSheetTable`（不写 `Columns`），使用非泛型 `new SheetController { TrackChanges = true }` 即可完全同等运作。
+> - 如果在 XAML 中同时显式设置了独立属性（如 `SummaryCalculator`、`CellMergeRules`、`ChangeTracker`），独立属性依然有效，不会冲突。
+
+---
+
+## 第 6 章：排序、筛选、查询索引与查找
+
+### 6.1 排序（表头交互 & 代码调用）
+
+- 开启 `CanUserSortColumns="True"`（默认 `True`）后，左键点击列头依次在 **升序 → 降序 → 还原** 间切换；按住 **`Shift` + 点击** 可多列组合排序。
+- 代码排序：
+
+```csharp
+// 第 4 列降序
+Sheet.SortColumn(4, ListSortDirection.Descending);
+// 追加第 0 列升序作为次排序键
+Sheet.SortColumn(0, ListSortDirection.Ascending, append: true);
+// 清除第 4 列排序
+Sheet.SortColumn(4, null);
+```
+
+### 6.2 筛选（表头 Excel 风格菜单 & 代码表达式 `SheetFilter`）
+
+- 开启 `CanUserFilterColumns="True"`（默认 `True`）后，右键点击列头或点击筛选图标打开多选值/范围/关键词筛选菜单。
+- 代码表达式筛选（异步不阻塞 UI，不修改外部原始集合）：
+
+```csharp
+using LightExcel.Queries;
+
+// 组合筛选：客户包含 "陶瓷" 且 金额 >= 5000
+var filter = SheetFilter.And(
+    SheetFilter.Contains(nameof(OrderItem.Customer), "陶瓷"),
+    SheetFilter.GreaterThanOrEqual(nameof(OrderItem.Amount), 5000m));
+
+await Sheet.ApplyFilterAsync(filter);
+
+// 清除全部筛选
+await Sheet.ClearFilterAsync();
+
+// 外部静默改了集合元素属性后，按当前筛选条件重新评估
+await Sheet.RefreshFilterAsync();
+```
+
+### 6.3 查询索引开关（`IsFilterIndexEnabled`）
+
+- 默认 `IsFilterIndexEnabled="False"`（极省内存，普通扫描在 10 万行内已在毫秒级）。
+- 对 50 万～数百万行高频做等值/区间筛选时，开启 `IsFilterIndexEnabled="True"` 可在后台懒建索引，将重复筛选提速数倍至数十倍；`FilterError` 可观测筛选异常。
+
+### 6.4 表格内查找（`Ctrl+F`）
+
+- 默认 `CanUserFind="True"`，按 `Ctrl+F` 弹出悬浮查找栏（支持指定列、大小写区分、回车跳下一条、`Shift+Enter` 跳上一条、`Esc` 关闭）。
+- 代码调用：`Sheet.OpenFind()`、`Sheet.CloseFind()`、`await Sheet.FindAsync("SO-001", columnIndex: 0, matchCase: false)`。
+
+---
+
+## 第 7 章：格内编辑、剪贴板、拖拽填充与撤销重做
+
+### 7.1 编辑与只读控制
+
+- 默认 `IsReadOnly="True"`（防误改，只读态选中整行，支持 `Ctrl+C` 复制）。
+- 设为 `IsReadOnly="False"` 开启格内编辑：双击单元格、按 `F2` 或直接键入字符进入编辑，`Enter`/`Tab` 提交，`Esc` 取消。
+- 只读列设置 `SheetColumn.IsReadOnly="True"` 后，该列会同时拦截双击编辑、粘贴覆盖与拖拽填充。
+- 常用编辑事件与代码写入：
+  - `BeginningEdit`：进入编辑前可置 `e.Cancel = true` 动态按行禁编（例如“已审核订单不可编辑”）。
+  - `PreparingCellForEdit` / `CellEditEnding` / `EditFailed`。
+  - 代码写入（自动经过类型转换、只读检查与数据验证）：
+
+```csharp
+if (!Sheet.TrySetCellValue(row: 0, column: 4, value: "12800.50", out string? error))
+{
+    MessageBox.Show($"写入失败：{error}");
+}
+```
+
+### 7.2 剪贴板复制粘贴与拖拽填充
+
+- **`CanUserCopyPaste`**：设为 `True` 启用 `Ctrl+C` / `Ctrl+V`（与 Excel 制表符格式 100% 互通，支持多行多列区域粘贴，遇只读列自动拒绝整块保护数据一致）。代码接口：`await Sheet.CopyAsync()`、`await Sheet.PasteAsync()`、`await Sheet.PasteAsync("100\t200")`。
+- **拖拽填充柄**：非只读模式下，拖动选区右下角填充柄可向下/向右自动填充；若目标包含只读列，系统会智能跳过只读列并弹出轻提示，`FillSkippedCellCount` 记录跳过格数。
+
+### 7.3 多步撤销与重做
+
+- 默认 `IsUndoEnabled="True"`、`UndoLimit="100"`；支持编辑、粘贴、填充、Delete 清空、格内控件切换以及固定合并的 `Ctrl+Z` / `Ctrl+Y` 多步回退。
+- 代码接口：`await Sheet.UndoAsync()`、`await Sheet.RedoAsync()`、`Sheet.ClearUndo()`，状态属性 `CanUndo`/`CanRedo`/`UndoCount`/`RedoCount`。
+
+### 7.4 鼠标与键盘快捷键速查
+
+| 操作 | 功能说明 |
+| :--- | :--- |
+| 方向键 / `Tab` / `Shift+Tab` / `Enter` | 切换活动单元格或行 |
+| `PageUp` / `PageDown` / `Home` / `End` / `Ctrl+Home` / `Ctrl+End` | 翻页、跳转首尾列或全表首尾 |
+| 鼠标滚轮 | 单选态上下切换选中行并保持可见（`WheelMovesSelection="True"`）；多选态或按住 `Ctrl` 自动仅滚动视口不破坏多选 |
+| `Shift + 鼠标滚轮` | 宽表横向平滑滚动 |
+| `Ctrl + 单击` / `Shift + 单击` / `Ctrl + A` | 跳选多行、连选区域、全选（需 `SelectionMode="Extended"`） |
+| `F2` / 双击 / `Esc` | 进入编辑 / 取消编辑 |
+| `Ctrl+C` / `Ctrl+V` / `Delete` | 复制 / 粘贴 / 清空可写单元格 |
+| `Ctrl+Z` / `Ctrl+Y` | 撤销 / 重做 |
+| `Ctrl+F` | 打开表内查找条 |
+
+---
+
+## 第 8 章：WPF 标准数据验证
+
+默认 `IsDataValidationEnabled="True"`，无缝支持 WPF 全套数据验证协议，并原生以红框、右上角红三角及悬停 `ToolTip` 展示错误（零子控件开销）：
+
+### 8.1 支持的 5 种验证路径
+
+| 验证方式 | 拦截级别 | 适用场景 |
+| :--- | :--- | :--- |
+| **`CellValidating` 事件** | **硬拦截**（阻止写入模型） | 写入前业务规则校验（如单价不能为负、折扣范围 0~1），兼容对象集合与 `ColumnarSheetTable` |
+| **`INotifyDataErrorInfo`** | 软提示（写入后实时高亮错误） | 现代 MVVM 模型异步/跨字段校验（如 `CommunityToolkit.Mvvm` 的 `ObservableValidator`） |
+| **`IDataErrorInfo`** | 软提示 | 传统 WPF 模型校验 |
+| **`DataRow.SetColumnError`** | 软提示 | `DataTable` / `DataView` 原生列错误 |
+| **手动 `SetCellError` / `ClearCellErrors`** | 软提示 | 服务端接口批量返回错误后直接标红指定行列（兼容 `ColumnarSheetTable`） |
+
+### 8.2 完整示例（硬拦截 + 外部回标）
+
+```csharp
+// 1. 写入前硬拦截
+Sheet.CellValidating += (_, e) =>
+{
+    if (e.BindingPath == nameof(OrderItem.Quantity) &&
+        e.NewValue is int qty && qty <= 0)
+    {
+        e.ErrorMessage = "数量必须大于 0";
+        e.Cancel = true; // 阻止写入，单元格保留原值
+    }
+};
+
+// 2. 服务端提交校验失败后手动标红单元格
+Sheet.SetCellError(row: 2, column: 4, "金额超出客户授信额度");
+
+// 3. 查询与清除错误
+if (Sheet.HasValidationErrors)
+{
+    IReadOnlyList<string> errors = Sheet.GetCellErrors(2, 4);
+}
+Sheet.ClearCellErrors();
+```
+
+- 可通过 `ValidationIndicatorStyle` 自定义错误边框/角标颜色；通过 `ValidationErrorsChanged` 监听错误状态变化；设为 `IsDataValidationEnabled="False"` 可零开销关闭全部验证。
+
+---
+
+## 第 9 章：数据区合并引擎（自动 / 手动 / 强类型公式 / 二维矩形）
+
+LightExcel 合并引擎坚持**“只合并显示与导出，绝不破坏底层原始明细数据”**原则，支持 4 种合并能力自由组合。
+
+### 9.1 自动合并指定列（相邻同值 / 层级依赖）
+
+开启 `IsAutoMergeEnabled="True"`，在列上配置 `MergePolicy`：
+
+```xml
+<sheet:SpreadsheetVisual ItemsSource="{Binding Orders}" IsAutoMergeEnabled="True">
     <sheet:SpreadsheetVisual.Columns>
-        <sheet:SheetColumn Header="订单号" Width="150" />
-        <sheet:SheetColumn Header="客户名称" Width="140" />
-        <sheet:SheetColumn Header="订单状态" Width="100" />
-        <sheet:SheetColumn Header="金额" Width="120" />
+        <!-- 相邻同值自动合并 -->
+        <sheet:SheetColumn Header="订单日期" BindingPath="OrderDate" MergePolicy="SameValue" Width="110" />
+        <!-- 仅在“订单日期”处于同一合并组内时，再合并客户编码 -->
+        <sheet:SheetColumn Header="客户编码" BindingPath="CustCode" MergePolicy="WithinParentGroup" MergeParentPath="OrderDate" Width="100" />
+        <sheet:SheetColumn Header="客户名称" BindingPath="CustName" MergePolicy="WithinParentGroup" MergeParentPath="CustCode" Width="150" />
     </sheet:SpreadsheetVisual.Columns>
 </sheet:SpreadsheetVisual>
 ```
 
-> 销毁页面或替换分页数据源时，请调用旧 `PagedSheetDataSource.Dispose()` 以立即归还共享引擎内存预算。
+### 9.2 手动固定合并与 `IsRowKey` 主键持久化
+
+1. 在主键列上标记 `IsRowKey="True"`（无需再手写整表 `MergeKeyPath`），并开启 `CanUserMergeCells="True"`。
+2. 用户框选区域右键即可执行“合并单元格 / 取消合并”，或在代码里调用 `MergeCellsAsync` / `UnmergeCellsAsync`：
+
+```csharp
+// 合并第 0~2 行、第 1~2 列
+Guid mergeId = await Sheet.MergeCellsAsync(new SheetMergeRange(0, 1, 3, 2));
+
+// 拦截非法合并（如跨部门禁止合并）
+Sheet.CellsMerging += (_, e) =>
+{
+    if (e.Range.ColumnCount > 2) e.Cancel = true;
+};
+
+// 持久化：保存/恢复固定合并列表（配合 IsRowKey，筛选或排序后仍自动精准跟随原行）
+var saved = await Sheet.CaptureCellMergesAsync();
+Sheet.CellMergesSource = saved;
+```
+
+### 9.3 MVVM 流式条件合并 + 四则运算汇总（支持强类型 `o => o.字段`）
+
+通过 `Controller.Merge(...)` 或 `CellMergeRules` 绑定，可在不修改原数据的前提下，对合并块实时计算 **求和 (`Sum`)、连减 (`Subtract`)、连乘 (`Multiply`)、连除 (`Divide`)、均值 (`Average`)、最值 (`Min`/`Max`)、计数 (`Count`)** 或任意自定义 **`Compute`** 文本：
+
+```csharp
+// 方式 1：通过 SheetController<T>（推荐）
+SheetOps.Merge(m => m
+    // 按“优先级”相邻同值分组：主列保留原文，状态列自定义文案，长/宽实时求和
+    .WhenSame(o => o.Priority, g => g
+        .Merge(o => o.Priority)
+        .Merge(o => o.OrderStatus).Compute(rows => $"同优先级 {rows.Count} 单")
+        .Merge(o => o.Amount).Sum(format: "合计 #,##0.00")
+            .Style(s => { s.Foreground = Brushes.Gold; s.FontWeight = FontWeights.Bold; }))
+    // 按“客户”相邻同值分组：对金额求平均值
+    .WhenSame(o => o.Customer, g => g
+        .Merge(o => o.Customer)
+        .Merge(o => o.Quantity).Average(format: "均 #,##0")));
+
+// 方式 2：直接 MVVM 绑定 CellMergeRules="{Binding MergeRules}"（设为 null 立即清除）
+MergeRules = SheetCellMergeRules.Create<OrderItem>(m => m
+    .WhenSame(o => o.Customer, g => g.Merge(o => o.Amount).Sum(format: "合计 0.00")));
+```
+
+### 9.4 二维矩形 `Grid` 合并与定点大块合并
+
+```csharp
+SheetOps.Merge(m => m
+    // 1. 高优定点多行×多列占坑块（不会被低优规则覆盖）
+    .Merge(startRow: 0, rowCount: 3, o => o.CustCode, o => o.CustName)
+    // 2. 多列区域横纵二维智能矩形合并（自动避让高优块，杜绝梯形/L 形非法合并）
+    .Grid(o => o.Salesman, o => o.OrderStatus, o => o.Plant, o => o.Priority)
+        .Direction(SheetMergeDirection.HorizontalFirst));
+```
+
+### 9.5 全局合并样式（`MergedCellStyle`）
+
+```csharp
+Sheet.MergedCellStyle = new SheetMergedCellStyle
+{
+    FontSize = 14,
+    FontWeight = FontWeights.SemiBold,
+    Foreground = Brushes.DeepSkyBlue,
+    HorizontalContentAlignment = HorizontalAlignment.Center,
+    VerticalContentAlignment = VerticalAlignment.Center
+};
+```
+
+> 单条规则调用 `.Style(...)` 时仅覆写指定字段，其余字段自动回退到全局 `MergedCellStyle`。调用 `Sheet.TryGetMergedDisplayText(row, col, out string text)` 可读取合并块最终显示文本。
 
 ---
 
-## 13. 实测性能与常见问题 FAQ
+## 第 10 章：底部实时汇总行
 
-### 千万行级实测表现（Intel i7-13650HX / 15.8 GiB RAM，.NET 10 Windows，Release）
+底部汇总行固定停靠在表格底部，随**筛选、排序、编辑、增删数据**自动重算，支持三种方式（由简到繁）：
 
-| 测试规模 | 关键操作 | 实测表现 | 备注 |
-| --- | --- | --- | --- |
-| **200 万行 × 100 列真实库**（`ColumnarSheetTable`，2 亿格） | 独立内存 / 筛选弹窗搜索 / 条件删 144.6 万行 / 条件更新 57 万行 / 聚合扫描 | **~427 MB** / **2 ms** / **43.2 ms** / **136.6 ms** / **~49 ms** | **0 GC 对象引用**（比 POCO 省 ~91%） |
-| **1000 万行 × 20 列**（`ColumnarSheetTable`） | 绑定+自动合并+首帧 / 随机跳转滚动 / 3 列筛选 / 排序 | **186.8 ms** / **2.34 ms/帧 (427 FPS)** / **71.9 ms** / **182.9–243.5 ms** | 工作集 **917 MiB**（`< 1 GiB`） |
-| **1000 万行 POCO**（`List<T>`） | 复合筛选 / 排序 / Ctrl+F 查找 / 表头筛选值 | **353.7 ms** / **612–1,432 ms** / **229–339 ms** / **162–275 ms** | 动态适配当前机器 CPU 核心数 |
-| **500 万行实时集合**（`ObservableCollection<T>`） | 格内编辑 / 撤销 / 筛选排序合并态实时增删 | 改 **4.32 ms** · 撤 **0.61 ms** · 增 **92.1 ms** · 删 **136.8 ms** | 全功能实时交互 |
-| **1000 万单元格导入导出**（10 万行 × 100 列） | CSV 导出 / XLSX 导出 | **1.54 s** / **1.87 s** | 零 DOM 流式写入 |
+### 方式一：声明式列汇总（零 C# 代码，最简推荐）
 
-### 72 小时（3 天）极限耐力实测报告（6 路高压并发 · 58.70 亿次操作 · 零崩溃零泄漏）
+在列上直接写 `SummaryType` / `SummaryText` / `SummaryFormat`，控件自动显示底部汇总行并零装箱实时计算：
 
-为验证长期驻留工控 / MES / ERP 场景的工业级稳定性，LightExcel（`v3.1.23` 含 `RowStyle`、表级主对齐、`0→N` 锁步与 `Items` 别名）完成了 **连续 72 小时（4,320.09 分钟）、6 个独立高压 WPF 进程并发** 的自动化极限压测，累计 **1,575 万轮、58.70 亿次操作、1,688 万次断言通过、0 崩溃、0 重启、退出后 `EngineReservedBytes = 0`**（另有连续 24 小时 0 异常基线报告随包附带）：
+```xml
+<sheet:SheetColumn Header="订单号" BindingPath="OrderNo" SummaryText="合计" Width="130" />
+<sheet:SheetColumn Header="单数" BindingPath="OrderNo" SummaryType="Count" SummaryFormat="共 {0:N0} 单" Width="100" />
+<sheet:SheetColumn Header="总金额" BindingPath="Amount" SummaryType="Sum" SummaryFormat="{}{0:N2}" HorizontalContentAlignment="Right" Width="120" />
+<sheet:SheetColumn Header="平均单价" BindingPath="UnitPrice" SummaryType="Average" SummaryFormat="均 {0:N2}" HorizontalContentAlignment="Right" Width="100" />
+```
+
+### 方式二：MVVM 零装箱计算器（`Controller.SetSummary` 或 `SummaryCalculator`）
+
+适合跨列公式（如 `总金额 / 总面积`、`良率 = 1 - 废品 / 总数`）或复杂条件计数。`SheetViewContext` 针对 `ColumnarSheetTable` 与 `ObservableCollection<T>` 均走零装箱直通聚合：
+
+```csharp
+// 挂在 SheetController 上（或直接赋值给 ViewModel 的 SummaryCalculator 属性）
+SummaryCalculator = SheetSummaryCalculator.Create((view, ct) =>
+{
+    long finish = view.SumInt64("FinishNum", ct);
+    long scrap = view.SumInt64("ScrapNum", ct);
+    decimal totalAmt = view.SumDecimal("Amount", ct);
+    double yield = finish + scrap > 0 ? (double)finish / (finish + scrap) : 0;
+
+    return new
+    {
+        OrderNo = $"共 {view.RowCount:N0} 条",
+        FinishNum = finish,
+        ScrapNum = scrap,
+        Amount = totalAmt,
+        YieldRate = $"{yield:P2}"
+    };
+});
+```
+
+**`SheetViewContext` 常用内置零装箱方法**：`RowCount`、`SumInt64`、`SumDecimal`、`SumDouble`、`Average`、`MinDecimal`/`MaxDecimal`、`MinDouble`/`MaxDouble`、`MinDateTime`/`MaxDateTime`、`CountWhere<T>`、`DistinctCount`。
+
+### 方式三：Code-Behind 事件（`SummaryRequested`）
+
+```csharp
+Sheet.SummaryRequested += (_, e) =>
+{
+    // 小数据直接同步赋值
+    if (e.View.RowCount < 50_000)
+    {
+        e.SummaryItem = new { OrderNo = $"共 {e.View.RowCount} 行", Amount = e.View.SumDecimal("Amount") };
+        return;
+    }
+    // 百万级数据放到后台线程算，自动防重入取消，零卡顿
+    e.CalculateInBackground((view, ct) => new
+    {
+        OrderNo = $"共 {view.RowCount:N0} 行",
+        Amount = view.SumDecimal("Amount", ct)
+    });
+};
+```
+
+---
+
+## 第 11 章：条件样式、选择系统、右键菜单、主题与表格设置
+
+### 11.1 整行条件着色（`RowStyle`）与单列条件着色（`ColumnStyles`）
+
+**XAML 标准 `DataTrigger` 写法**（自动编译为高性能求值器，单列样式优先覆盖整行样式）：
+
+```xml
+<sheet:SpreadsheetVisual ItemsSource="{Binding Orders}">
+    <!-- 整行条件样式 -->
+    <sheet:SpreadsheetVisual.RowStyle>
+        <Style TargetType="DataGridRow">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Priority}" Value="加急">
+                    <Setter Property="Foreground" Value="#FF6B6B" />
+                    <Setter Property="Background" Value="#1AFF6B6B" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </sheet:SpreadsheetVisual.RowStyle>
+
+    <!-- 单列条件样式（x:Key 支持字段名、ColumnKey 或中文列标题） -->
+    <sheet:SpreadsheetVisual.ColumnStyles>
+        <Style x:Key="OrderStatus" TargetType="DataGridCell">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding OrderStatus}" Value="已完成">
+                    <Setter Property="Foreground" Value="#22C55E" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding OrderStatus}" Value="延期">
+                    <Setter Property="Foreground" Value="#F59E0B" />
+                    <Setter Property="FontWeight" Value="Bold" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </sheet:SpreadsheetVisual.ColumnStyles>
+</sheet:SpreadsheetVisual>
+```
+
+**C# 极简链式写法（支持强类型 `When<T>` 与按值 `WhenValue`，兼容 `ColumnarSheetTable<T>`）：**
+
+```csharp
+// 按值变色
+Sheet.ColumnStyles.ForColumn("OrderStatus")
+    .WhenValue("已完成", foreground: "#22C55E")
+    .WhenValue("延期", foreground: "#F59E0B", background: "#20F59E0B");
+
+// 按复杂业务表达式变色
+Sheet.ColumnStyles.ForColumn("Amount")
+    .When<OrderItem>(o => o.Amount >= 10_000m, foreground: "#38BDF8", bold: true);
+```
+
+### 11.2 选择系统
+
+| 属性 / 方法 | 说明 |
+| :--- | :--- |
+| `SelectionMode` | `Single`（单选）或 `Extended`（默认，支持 `Ctrl` 跳选、`Shift` 连选、`Ctrl+A` 全选） |
+| `IsSelectionEnabled` | 默认 `True`；设为 `False` 禁止任何选区高亮（纯展示看板场景），不影响滚动、排序、筛选与按钮点击 |
+| `SelectedItem` / `SelectedIndex` | 当前活动行数据对象与显示行索引（默认双向绑定，支持先赋值后加载数据时自动定位） |
+| `SelectedItems` / `GetSelected<T>()` | 当前全部选中行只读集合（可 `Mode=OneWayToSource` 绑定到 VM）；代码提取强类型列表直接调 `Sheet.GetSelected<OrderItem>()` |
+| `WheelMovesSelection` | 默认 `True`（单选态滚轮直接切行，多选态自动保选仅滚视口）；设为 `False` 始终仅滚视口 |
+| `ScrollIntoView(rowIndex / item)` | 将目标行或对象滚入可见视口 |
+
+### 11.3 自定义右键菜单与 `{sheet:SelectedRow}` / `{sheet:SelectedRows}`
+
+数据行右键菜单（`RowContextMenu`）与表头右键菜单（`ColumnHeaderContextMenu`）均自动跟随当前深/浅色主题。内置两个极简 XAML 标记扩展，告别冗长的 `RelativeSource` 写法：
+
+```xml
+<sheet:SpreadsheetVisual.RowContextMenu>
+    <ContextMenu>
+        <!-- 单行：自动传入右键命中的实体对象（或列式表 RowRef） -->
+        <MenuItem Header="查看详情" Command="{Binding OpenDetailCommand}" CommandParameter="{sheet:SelectedRow}" />
+        <!-- 多行：自动传入强类型 List<T> 快照（无选中时自动包含右键命中行） -->
+        <MenuItem Header="批量打印选中单据" Command="{Binding BatchPrintCommand}" CommandParameter="{sheet:SelectedRows}" />
+    </ContextMenu>
+</sheet:SpreadsheetVisual.RowContextMenu>
+```
+
+> **动态控制菜单项显隐**：监听 `RowContextMenuOpening` 或 `ColumnHeaderContextMenuOpening`，在弹出前根据 `e.RowItem` / `e.Column` 动态启用/隐藏菜单项或置 `e.Cancel = true`。
+
+### 11.4 全局与单表主题切换
+
+```csharp
+// 1. 程序启动或点击皮肤按钮时，一键全局切换所有已加载及未来新建的表格（Dark / Light）
+LightExcel.Controls.SpreadsheetVisual.SetGlobalTheme(SpreadsheetTheme.Light);
+LightExcel.Controls.SpreadsheetVisual.ToggleGlobalTheme();
+
+// 2. 单独覆盖某一张表的主题（仅影响当前表）
+Sheet.Theme = SpreadsheetTheme.Dark;
+Sheet.ToggleTheme();
+```
+
+### 11.5 「表格设置」弹窗与布局记忆持久化
+
+- **`CanUserOpenTableSettings="True"`（默认 `True`）**：右键列头可打开统一双页签「表格设置」弹窗：
+  - **Tab 0「排版与样式」**：支持表头 / 数据 / 汇总三区统一及独立字号、行高、水平/垂直对齐、冻结列数、行号、拖列/调宽开关、主题与实时预览（取消自动无痕回滚）。
+  - **Tab 1「列管理」**：支持搜索列、勾选显隐、丝滑拖拽调整列序与单列对齐覆盖。
+- **代码读写表格设置**：
+
+```csharp
+Sheet.OpenTableSettings(initialTab: 0); // 打开弹窗（0=排版，1=列管理）
+var cfg = Sheet.GetTableSettings();
+cfg.BodyFontSize = 14;
+cfg.RowHeight = 32;
+cfg.FrozenColumnCount = 2;
+Sheet.ApplyTableSettings(cfg, persist: true); // 立即生效并本地持久化
+Sheet.ResetTableSettings(persist: true);      // 一键恢复默认
+```
+
+- **自动本地记忆规则（`SaveTableSettings="True"`，默认开启）**：
+  - 单表页面**免取名**，自动按所在 `Window / Page / UserControl` 类型保存恢复列顺序、显隐与表格设置。
+  - **同页多表规范**：同一个页面存在 2 个及以上 `SpreadsheetVisual` 且均开启 `SaveTableSettings="True"` 时，**必须**为每个表格指定唯一的 `x:Name` 或 `SettingsKey`（如 `SettingsKey="Orders.Detail"`），否则会触发重名保护并记录在 `SettingsError` 中。
+  - 可在 `App.OnStartup` 调用 `SpreadsheetVisual.PreloadTableSettings()` 提前异步预热本地设置缓存（不调也会在首次使用控件时自动预热）。
+
+---
+
+## 第 12 章：增量变更追踪与写回数据库闭环
+
+开启变更追踪后，LightExcel 会自动记录用户通过**格内编辑、粘贴、填充、Delete、勾选/开关/下拉/日期交互、代码 `TrySetCellValue`、Undo/Redo** 以及 **`ObservableCollection` 增删行**产生的所有净增量：
+
+- **默认关闭零开销**（未启用时不占任何额外内存）。
+- **智能自洁**：如果用户把 `100` 改成 `200`，又改回（或 `Ctrl+Z` 撤销回）`100`，该格自动从脏列表移除，全部还原后 `HasChanges` 自动回到 `False`。
+- **可视化未保存角标**：`ShowUnsavedIndicators="True"`（默认）会在未保存的修改格左上角绘制极轻的蓝色小三角，保存后调用 `AcceptChanges()` 立即消失。
+
+### 12.1 完整事务写回数据库实战（SQLite / SQL Server 通用模式）
+
+```csharp
+// 1. 启用追踪（使用 SheetController 时直接设 TrackChanges = true；也可单独绑定 ChangeTracker）
+public async Task<string> SaveChangesToDbAsync()
+{
+    if (!SheetOps.HasChanges) return "当前没有需要保存的修改。";
+
+    // 获取净变更集：只包含真正发生变化的 Modified / Added / Deleted 行
+    SheetChangeSet<OrderItem> diff = SheetOps.GetChanges();
+
+    await using var conn = new SqliteConnection(_connStr);
+    await conn.OpenAsync();
+    await using var tx = await conn.BeginTransactionAsync();
+    try
+    {
+        // ① 增量 UPDATE：只更新真正改过的字段（diff.Modified[i].Fields）
+        foreach (var mod in diff.Modified)
+        {
+            var setClauses = new List<string>();
+            await using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+
+            int p = 0;
+            foreach (var field in mod.Fields)
+            {
+                // field.FieldName = 列名，field.OriginalValue = 原值，field.NewValue = 新值
+                string param = $"@p{p++}";
+                setClauses.Add($"\"{field.FieldName}\" = {param}");
+                cmd.Parameters.AddWithValue(param, field.NewValue ?? DBNull.Value);
+            }
+            cmd.CommandText = $"UPDATE Orders SET {string.Join(", ", setClauses)} WHERE OrderNo = @key";
+            cmd.Parameters.AddWithValue("@key", mod.Item.OrderNo);
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        // ② 批量 INSERT（diff.Added）与 DELETE（diff.Deleted）
+        foreach (var added in diff.Added) { /* INSERT INTO Orders ... */ }
+        foreach (var deleted in diff.Deleted) { /* DELETE FROM Orders WHERE OrderNo = @key */ }
+
+        await tx.CommitAsync();
+
+        // ③ 数据库事务提交成功后，再清空脏标记与左上角未保存角标
+        SheetOps.AcceptChanges();
+        return $"保存成功：修改 {diff.Modified.Count} 行、新增 {diff.Added.Count} 行、删除 {diff.Deleted.Count} 行。";
+    }
+    catch
+    {
+        await tx.RollbackAsync();
+        throw; // 事务失败保留脏状态，用户可重试或点击“放弃修改”
+    }
+}
+
+// 放弃全部未保存修改（一键还原单元格值 + 回滚新增/删除行，同时兼容 ColumnarSheetTable<T>）
+public void DiscardAll() => SheetOps.RejectChanges();
+```
+
+### 12.2 全通道单元格变更事件（`CellValueChanged`）
+
+如果需要在每次值变更后立即联动计算其他字段或写审计日志，直接订阅 `CellValueChanged`：
+
+```csharp
+Sheet.CellValueChanged += (_, e) =>
+{
+    // e.Source 精确区分来源：Edit / Paste / Fill / Clear / Widget / Programmatic / Undo / Redo / Reject
+    // e.BindingPath / e.RowIndex / e.RowItem / e.OldValue / e.NewValue
+};
+```
+
+---
+
+## 第 13 章：千万级大数据引擎：`ColumnarSheetTable` 与 `PagedSheetDataSource`
+
+### 13.1 `ColumnarSheetTable`（百万～500 万行纯内存极速引擎）
+
+普通 C# 对象集合每行会分配对象头 + 多个 `string` 引用，200 万行×100 列极易吃掉数 GB 内存并触发长时间 Gen2 GC 卡顿。`ColumnarSheetTable` 采用 **列式存储 + 自适应无损压缩**（1B/2B 词典、定点数整数、UTF-8 连续 Arena、常量列 0 字节折叠），**几乎零 GC 托管引用**，且原生支持排序、筛选、编辑、撤销、合并、汇总、变更追踪与 Excel 导出。
+
+**三种一行加载方式：**
+
+```csharp
+// 方式 1：强类型模型直读 IDataReader（零 POCO 分配，保留强类型智能提示，最推荐！）
+ColumnarSheetTable<OrderItem> table = await Task.Run(() =>
+{
+    using var reader = cmd.ExecuteReader();
+    return ColumnarSheetTable<OrderItem>.Load(reader, cancellationToken: ct);
+});
+Sheet.ItemsSource = table;
+
+// 方式 2：无实体动态直读 IDataReader（报表列动态变化、不想建 Model 类时用；不配 Columns 自动成列）
+ColumnarSheetTable dynamicTable = ColumnarSheetTable.Load(reader);
+Sheet.ItemsSource = dynamicTable;
+
+// 方式 3：已有 List<T> 业务算完后一键压进列式表省内存
+ColumnarSheetTable<OrderItem> packed = ColumnarSheetTable<OrderItem>.From(orderList);
+Sheet.ItemsSource = packed;
+```
+
+**实测数据（真实 1.42 GB SQLite，200 万行 × 100 列 = 2 亿格）：**
+- 托管纯数据占用约 **~427 MB**（对比传统 POCO 估算 ~6+ GB，**节省 10×～15× 内存**），GC 托管对象引用几乎为 0，200 万行 20 列 8 并发读取仅约 **6 秒**，等值筛选 **~2 ms**。
+
+### 13.2 LINQ 风格零装箱增删改查与内存紧缩
+
+```csharp
+// 1. 零装箱条件筛选与批量修改
+table.Where(o => o.Priority == "加急" && o.Amount > 1000m)
+     .Set(o => o.OrderStatus, "优先排产");
+
+// 2. 零装箱统计
+decimal total = table.Where(o => o.OrderStatus == "已完成").Sum(o => o.Amount);
+int custCount = table.DistinctCount(o => o.CustCode);
+
+// 3. 新增与删除行
+table.AddRow(new OrderItem { OrderNo = "SO-NEW-01", Amount = 500m });
+table.Where(o => o.OrderStatus == "已作废").Delete();
+
+// 4. 批量删改后显式紧缩并回收 LOH（适合 8GB 工控机）
+table.Compact(compactLoh: true);
+```
+
+### 13.3 `PagedSheetDataSource`（500 万 ～ 亿级行 LRU 按需分页）
+
+当单表超过千万行且无需一次全量加载到内存时，实现 `ISheetPageProvider` 并用 `PagedSheetDataSource` 接入统一的 `ItemsSource`：
+
+```csharp
+public sealed class OrderPageProvider : ISheetPageProvider
+{
+    public int RowCount => 10_000_000;
+    public int ColumnCount => 10;
+
+    public async ValueTask<object?[,]> FetchPageAsync(int startRow, int rowCount, CancellationToken ct)
+    {
+        // 按 startRow / rowCount 分页查询数据库，返回 rowCount × ColumnCount 二维数组
+        return await QueryPageFromDbAsync(startRow, rowCount, ct);
+    }
+}
+
+// 直接赋给 ItemsSource（视口滚动自动 LRU 缓存与按需拉页，内存恒定 ~20MB）
+Sheet.ItemsSource = new PagedSheetDataSource(new OrderPageProvider(), pageSize: 256, maxCachedPages: 32);
+```
+
+> **边界提示**：分页模式主打千万级超低内存只读浏览，不直接做全表本地内存排序/筛选（推荐将排序/筛选条件拼入 SQL `WHERE / ORDER BY` 后重新创建 `PagedSheetDataSource` 赋值）。
+
+---
+
+## 第 14 章：Excel (`.xlsx`) 与 CSV 导入导出
+
+需引用 `LightExcel.DataExchange` 并 `using LightExcel.DataExchange;`。
+
+### 14.1 三种导出/导入调用入口
+
+| 调用入口 | 适用场景 | 示例 |
+| :--- | :--- | :--- |
+| **`SheetController` 扩展（推荐纯 MVVM）** | ViewModel 零接触控件 | `await SheetOps.ExportViewAsync(opt);`<br>`await SheetOps.ExportSourceAsync(opt);`<br>`await SheetOps.ImportAsync(rows => SourceOrders = rows);` |
+| **控件扩展（Code-Behind）** | 直接在窗口/页面代码调用 | `await Sheet.ExportAsync(path, opt);`<br>`await Sheet.ImportAsync<OrderItem>(path, rows => Orders = rows);` |
+| **静态 `SpreadsheetFiles`（无控件后台）** | 后台任务/服务层批量生成报表 | `await SpreadsheetFiles.ExportAsync(columns, list, path, opt);`<br>`await SpreadsheetFiles.ImportAsync<OrderItem>(columns, path, rows => ...);` |
+
+### 14.2 导出样式模式与高级能力
+
+```csharp
+await SheetOps.ExportViewAsync(new FileExportOptions
+{
+    Overwrite = true,
+    // LightPrint（默认）：打印友好浅底 + 保留页面条件色、对齐、边框、列宽与数字/日期格式
+    // MatchView：1:1 严格还原页面深/浅色完整主题
+    // None：极限吞吐纯数据导出（适合百万行快速落盘）
+    StyleMode = XlsxStyleMode.LightPrint,
+    FreezePanes = true,                       // 自动冻结表头与冻结列
+    CellMergeMode = CellMergeExportMode.CurrentView, // Flat(平铺) / CurrentView(按当前视图合并) / SpecifiedRanges
+    ExcludeActionColumns = true,              // 自动排除按钮等纯操作列
+    IncludeProgressBars = true,               // 进度条列写入 Excel 原生 DataBar
+    IncludeDataValidations = true,            // 下拉列写入 Excel 原生下拉列表、日期列写入日期校验
+    IncludeImages = true,                     // 图片列按内容哈希去重真实嵌入单元格
+    UseToggleDisplayText = true,              // 开关列导出“● 开 / ○ 关”直观文字
+    UseCheckBoxSymbols = true                 // 勾选列导出“☑ / ☐”直观符号
+});
+```
+
+### 14.3 CSV 与带合并单元格的 XLSX 导入
+
+```csharp
+// 1. 导入带合并单元格的 XLSX：自动把合并块内空白格补全为主格值（防非空属性报错）
+await SheetOps.ImportAsync(rows => SourceOrders = rows, new FileImportOptions
+{
+    ExpandMergedValues = true
+});
+
+// 2. 同时读取 XLSX 数据值与合并范围元数据（用完需 Dispose）
+using var res = await SheetOps.ImportWithCellMergesAsync(xlsxPath, new FileImportOptions { ExpandMergedValues = true });
+IReadOnlyList<SheetMergeRange> importedMerges = res.CellMerges;
+
+// 3. 导出/导入 CSV
+await SheetOps.ExportViewAsync(csvPath, new FileExportOptions { Format = SpreadsheetFileFormat.Csv, Overwrite = true });
+await SheetOps.ImportAsync(rows => SourceOrders = rows, new FileImportOptions { Format = SpreadsheetFileFormat.Csv });
+```
+
+### 14.4 `FileImportOptions` 常用选项速查
+
+| 选项 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `Format` | `Xlsx` | `Xlsx` 或 `Csv` |
+| `WorksheetName` | `null` | 工作表名（`null` 读首张表） |
+| `FirstRowIsHeader` / `HeaderRowCount` | `true` / `1` | 表头开关与多级表头层数 |
+| `ColumnMatching` | `Header` | `Header`（按列标题匹配）或 `Position`（按列顺序匹配） |
+| `ExpandMergedValues` | `false` | `true` 时自动将 XLSX 合并范围内的空白格补为主格值 |
+| `ImportImages` | `true` | 读取 Excel 锚定图与 WPS `=DISPIMG` 单元格嵌图 |
+| `MaxRows` / `MaxColumns` / `MaxCells` | `2,000,000` / `1,024` / `1亿` | 超限直接报错不静默截断，保护内存安全 |
+
+---
+
+## 第 15 章：多表并发、共享内存预算与 72 小时耐力实测
+
+### 15.1 一个程序使用多张报表的最佳实践
+
+1. **共享内存预算**：所有 `SpreadsheetVisual` 默认共享同一个 `EngineMemoryBudget.Shared`，全局自动约束文本/绘制缓存与撤销栈上限，防止多 Tab 同时打开撑爆内存。
+2. **布局记忆标识**：同一页面有多张表且开启 `SaveTableSettings="True"` 时，务必设置唯一 `x:Name` 或 `SettingsKey`。
+3. **页面隐藏自动休眠**：当 Tab 切换隐藏或窗口最小化时，引擎自动延后释放重型缓存并保留轻量视觉树，切回瞬间无白屏闪烁。
+
+### 15.2 72 小时（3 天）6 路并发工业级耐力实测
+
+LightExcel 在可见桌面真实 WPF 渲染模式下，完成了满 **72.00 小时（4,320 分钟）**、**6 路独立高压进程并发**测试：
 
 [![72 小时耐力测试最后一小时的百万行滚动实拍](docs/endurance-72h-report/screenshots/soak02_h71.png)](docs/endurance-72h-report/screenshots/soak02_h71.png)
 
-[72 小时详细报告](docs/endurance-72h-report/72h-endurance-report.md) · [HTML 监控台](docs/endurance-72h-report/72h-endurance-dashboard.html) · [原始数据](docs/endurance-72h-report/72h-endurance-report.json)
+截图来自 v3.1.23 的耐力测试。[查看详细报告与其余截图](docs/endurance-72h-report/72h-endurance-report.md)
 
-| 压测进程 | 核心场景 | 72h 总工作量 | 稳态斜率 (`31h→72h`)<br>Priv / Heap / GDI | 72h 性能与稳定性表现 |
-| --- | --- | --- | --- | --- |
-| **Soak01** | 10 万行合并 + 多按钮 + 滑块模板 + `RowStyle` | 19.1 万轮 / 76.4 万 ops | `+0.027` / `+0.002 MB/h` / `0/h` | Day1→Day3 耗时 `1527 → 1464 ms`（注：第 30h 外部切屏造成 1 次下拉失焦误报，其余 72h 零缺陷） |
-| **Soak02** | **100 万行 + `RowStyle` + 居中高速滚动** | 215.3 万轮 / **5,383.5 万次滚动** | `+0.054` / **`-0.004 MB/h`** / `-0.014/h` | **收官仍稳在 `262.0 FPS`**（P95 **`6.89 ms`**，Day3 比 Day1 快 12%） |
-| **Soak03** | 4.8 万行增删改 + 排序 + 筛选 + 撤销 | 111.3 万轮 / 556.6 万 ops | **`-0.007`** / `+0.008 MB/h` / `+0.006/h` | UI 延迟均值 `0.49 ms`，结束托管堆仅 **`6.57 MB`** |
-| **Soak04** | **高频创建/卸载销毁 + `0→N` 锁步防泄漏** | **78.5 万次完整生灭** | `+0.023` / **`-0.001 MB/h`** / **`0/h`** | 6.8 万次 Gen2 GC 后结束托管堆仅 **`0.83 MB`**，**GDI/USER/Handles 全 0 增长** |
-| **Soak05** | **XLSX（含合并）/ CSV 往返导入导出** | 23.1 万轮 / **57.64 亿单元格** | **`-0.064`** / **`0.000 MB/h`** / `-0.014/h` | 结束私有内存 `94.7 MB`（低于基线 10 MB），UI 延迟峰值仅 `9.63 ms` |
-| **Soak06** | 4 表同屏并发 + 主题 / DPI 动态切换 | **1,127.7 万轮** / 4,510.7 万 ops | `+0.013` / `+0.001 MB/h` / `-0.014/h` | **收官 `154.5 FPS`**（P95 **`11.74 ms`**），Visual 节点 72h 恒定 `24` |
-
-> 完整交互式离线耐力报告与原始遥测数据已随 NuGet 包一并打包在 `docs/72h-endurance-dashboard.html`、`docs/72h-endurance-report.json` 与 `docs/72h-endurance-report.md` 中（同时保留 24h 基线报告 `docs/24h-endurance-dashboard.html`），解压或直接在浏览器打开即可查阅全 3 天曲线。
-
-### 常见问题（FAQ）
-
-1. **Q：装完控件后为什么双击不能编辑、点表头不能排序/筛选？**\
-   A：出于业务安全，这些交互默认关闭。在 XAML 上加 `IsReadOnly="False" CanUserSortColumns="True" CanUserFilterColumns="True" CanUserCopyPaste="True"` 即可。
-2. **Q：怎么让表格加载完数据默认选中第一行？**\
-   A：给控件设 `SelectedIndex="0"`（或绑定初始值为 `0` 的 ViewModel 属性）。
-3. **Q：在 TabControl / 导航页之间切换页面，滚动位置、排序和合并会丢吗？**\
-   A：不会。页面 `Unloaded` 时引擎自动释放渲染和查询缓存（`0 B` 内存残留），重新切回 `Loaded` 时自动无闪屏恢复滚动位置、当前排序、自动合并、手动合并与 `ConfigureCellMerges` 规则。
-4. **Q：多核并行功能在 4 核、8 核、16 核电脑上都能跑吗？**\
-   A：全部并行算法均动态读取 `Environment.ProcessorCount` 与线程池调度，没有写死核心数，任意核数电脑都能自动自适应。
-5. **Q：为什么带 `Sum` / `Compute` 计算结果的合并单元格不能直接编辑？**\
-   A：因为该格显示的是多行汇总结果，直接覆盖会误伤原始明细。请先取消合并，或修改对应明细字段，合并格会自动实时重算。
+| 指标 | 72 小时实测结果 |
+| :--- | :--- |
+| 累计执行操作 (`OpsTotal`) | **58.70 亿次**（含 57.64 亿格 XLSX/CSV 往返、5,383 万次百万行滚动、78.5 万次控件建删） |
+| 累计业务/内存/布局断言 | **1,687.8 万次全部通过** |
+| 崩溃 / 进程重启 / 内存泄漏 | **0 崩溃 / 0 重启 / 0 泄漏**（6/6 进程退出时 `EngineReservedBytes` 归 `0` 字节） |
+| 百万行 + `RowStyle` 连续滚动收官帧率 | **262.0 FPS**（P95 帧耗时 **6.89 ms**） |
+| 4 表同屏并发 + 主题/DPI 切换收官帧率 | **154.5 FPS**（Visual 节点数 72 小时全程恒定 `24`） |
 
 ---
 
-## 14. 演示项目、问题反馈与授权
+## 第 16 章：`SpreadsheetVisual` 全量 API 速查与常见问题（FAQ）
 
-- **官方完整开源演示项目**：[https://github.com/hu-xiao-tian/LightExcel.StandardWpf](https://github.com/hu-xiao-tian/LightExcel.StandardWpf)（含三级表头、100 列宽表、千万行 LRU 分页、星号列宽、格内控件、合并求和与导入导出完整源码。运行前请按页首说明准备示例数据库。）
-- **问题反馈 / 技术支持邮箱**：`2285161881@qq.com`（也可通过 NuGet 页面 **Contact owners** 联系）
-- **授权说明**：**个人非商业使用免费，商业使用须事先取得书面授权。** 商业产品、有偿服务和企业内部业务系统属于商业使用。完整条款见包内 `LICENSE.txt` / NuGet **License Info**。
+### 16.1 整表属性速查（按模块分组）
 
-Personal non-commercial use is free of charge. Commercial use requires prior written authorization. Contact: `2285161881@qq.com`.
+| 分类 | 属性名 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| **核心绑定** | `ItemsSource` / `Columns` / `Controller` | `null` / 空 / `null` | 统一数据源、统一列/多级表头、统一运行期数据操作中枢 |
+| **核心绑定** | `AutoGenerateColumns` / `Items` | `true` / 只读视图 | 未定义 `Columns` 时自动成列；`Items` 返回当前筛选排序后视图 |
+| **交互开关** | `IsReadOnly` / `CanUserCopyPaste` | `true` / `false` | 格内编辑与剪贴板复制粘贴开关 |
+| **交互开关** | `CanUserSortColumns` / `CanUserFilterColumns` / `CanUserFind` | `true` / `true` / `true` | 排序、表头筛选、`Ctrl+F` 查找开关 |
+| **交互开关** | `CanUserReorderColumns` / `CanUserResizeColumns` / `CanUserHideColumns` | `true` / `true` / `true` | 拖列换序、拖宽与列显隐权限 |
+| **交互开关** | `CanUserOpenTableSettings` / `SaveTableSettings` / `SettingsKey` | `true` / `true` / `""` | 统一「表格设置」弹窗与自动本地持久化 |
+| **选择与滚动** | `SelectionMode` / `IsSelectionEnabled` / `WheelMovesSelection` | `Extended` / `true` / `true` | 多选模式、是否允许选中、滚轮切行开关 |
+| **选择与滚动** | `SelectedItem` / `SelectedItems` / `SelectedIndex` / `SelectedRange` / `SelectedRanges` | `null` / 空 / `-1` | 单行/多行/矩形选区双向或回写绑定 |
+| **选择与滚动** | `HorizontalScrollBarVisibility` / `VerticalScrollBarVisibility` | `Auto` / `Auto` | 滚动条显示策略 |
+| **外观与尺寸** | `Theme` / `DefaultTheme`（静态） | `Dark` | 单表主题与全局默认主题 |
+| **外观与尺寸** | `RowHeight` / `ColumnHeaderHeight` / `SummaryRowHeight` / `ColumnWidth` | 主题默认 | 数据行高、表头高、汇总行高与默认列宽 |
+| **外观与尺寸** | `FontSize` / `HeaderFontSize` / `Foreground` / `HeaderForeground` | 主题默认 | 数据与表头字号及前景色 |
+| **外观与尺寸** | `RowBackground` / `AlternatingRowBackground` / `CornerRadius` | 主题默认 / `0` | 奇偶行底色与外框圆角 |
+| **外观与尺寸** | `HorizontalContentAlignment` / `VerticalContentAlignment` | `Left` / `Center` | 整表内容主对齐方式 |
+| **外观与尺寸** | `FrozenColumnCount` / `ShowRowNumbers` | `0` / `true` | 左侧冻结列数与行号列显隐 |
+| **样式与菜单** | `RowStyle` / `ColumnStyles` / `ColumnHeaderStyle` / `SummaryRowStyle` | `null` / 空 | 行/列/表头/汇总行 WPF 样式与条件着色 |
+| **样式与菜单** | `RowContextMenu` / `ColumnHeaderContextMenu` | `null` | 自定义数据行与列头右键菜单 |
+| **合并与汇总** | `IsAutoMergeEnabled` / `CanUserMergeCells` / `MergeKeyPath` / `CellMergesSource` / `CellMergeRules` / `MergedCellStyle` | `false` / `false` / `""` / `null` | 自动合并、手动合并、主键、持久化集合、MVVM 流式规则与全局合并样式 |
+| **合并与汇总** | `SummaryCalculator` / `SummaryItem` / `SummaryResult` / `IsSummaryRunning` | `null` / `false` | MVVM 汇总计算器、手动汇总行对象、计算结果与运行状态 |
+| **查询与撤销** | `Filter` / `IsFilterIndexEnabled` / `FilterExecutionMode` | `null` / `false` / `Auto` | 筛选条件与查询索引 |
+| **查询与撤销** | `IsUndoEnabled` / `UndoLimit` / `CanUndo` / `CanRedo` | `true` / `100` / `false` | 多步撤销与重做 |
+| **验证与追踪** | `IsDataValidationEnabled` / `HasValidationErrors` / `ValidationErrorProvider` / `ValidationIndicatorStyle` | `true` / `false` / `null` | WPF 数据验证状态与自定义提供器 |
+| **验证与追踪** | `TrackChanges` / `ShowUnsavedIndicators` / `ChangeTracker` / `HasChanges` / `ChangedRowCount` | `false` / `true` / `null` / `false` / `0` | 增量变更追踪与未保存角标 |
+| **运行态与错误** | `DataRowCount` / `DataColumnCount` / `FirstVisibleRow` / `VisibleRows` / `IsEditing` / `IsClipboardBusy` | 只读 | 当前视图规模、视口位置与忙状态 |
+| **运行态与错误** | `EditError` / `FilterError` / `ClipboardError` / `UndoError` / `CellMergeError` / `SummaryError` / `SettingsError` / `RowStyleError` | `null` | 各子系统最近一次错误信息（不崩溃，便于绑定状态栏提示） |
+
+### 16.2 常用事件速查
+
+| 事件 | 触发时机 |
+| :--- | :--- |
+| `SelectionChanged` | 活动行或选区变化后（此时 `SelectedItem`/`SelectedIndex`/`SelectedItems` 已更新） |
+| `BeginningEdit` / `PreparingCellForEdit` / `CellEditEnding` / `EditFailed` | 单元格编辑全生命周期 |
+| `CellValidating` | 写入前硬校验拦截（`e.Cancel = true` 阻止写入） |
+| `CellValueChanged` | 全通道写入完成后统一通知（含 `Edit`/`Paste`/`Fill`/`Clear`/`Widget`/`Programmatic`/`Undo`/`Redo`/`Reject`） |
+| `ValidationErrorsChanged` | 单元格验证错误集合发生变化 |
+| `CellButtonClicked` | `SheetButtonColumn` 按钮被点击 |
+| `CellsMerging` / `CellMergeChanged` | 手动合并前拦截与合并状态变更通知 |
+| `SummaryRequested` | 需要计算底部汇总行时触发（支持同步与 `CalculateInBackground`） |
+| `RowContextMenuOpening` / `ColumnHeaderContextMenuOpening` | 右键菜单弹出前（可动态调整菜单项或取消弹出） |
+| `TableSettingsChanged` / `DefaultThemeChanged`（静态） | 用户确认修改/重置表格设置或切换全局主题后 |
+| `ViewChanged` / `FilterFailed` / `ClipboardOperationFailed` | 视图行序/数量变化、筛选或剪贴板异常通知 |
+
+### 16.3 常见问题排查（FAQ）
+
+1. **为什么单元格双击进不了编辑？**
+   - 检查整表是否设置了 `IsReadOnly="False"`（默认 `True`），以及目标列 `SheetColumn.IsReadOnly` 是否为 `False`，且底层属性是否拥有 `public set`。
+2. **为什么开启 `SaveTableSettings` 后打开页面报重名异常？**
+   - 同一个 `Window`/`Page`/`UserControl` 内放了多个表格控件，必须给每个表格设置唯一的 `x:Name` 或显式 `SettingsKey`（不需要记忆的表设为 `SaveTableSettings="False"`）。
+3. **导入包含合并单元格的 Excel 时报“空值需要可空属性”？**
+   - Excel 规范中合并区域的非首格为空值；传入 `new FileImportOptions { ExpandMergedValues = true }` 即可自动用主格值补齐空白格再反序列化。
+4. **为什么多选后滚动鼠标滚轮不会清除我的多选？**
+   - 这是内置保护设计：单选态下 `WheelMovesSelection="True"` 会随滚轮切换选中行；当已用 `Ctrl`/`Shift` 选中多行时，滚轮自动退化为仅滚动视口，避免误清多选。
+5. **改了 `List<T>` 里的对象属性，页面没自动更新怎么办？**
+   - 推荐模型实现 `INotifyPropertyChanged` 并用 `ObservableCollection<T>`；若外部静默批量改了普通 `List<T>`，调用 `Sheet.Items.Refresh()`（若开启了筛选再调 `await Sheet.RefreshFilterAsync()`）即可立即同步。
+6. **在 MVVM 中怎么把选中行传给右键菜单命令，又不写超长 `RelativeSource`？**
+   - 单行直接写 `CommandParameter="{sheet:SelectedRow}"`，多行直接写 `CommandParameter="{sheet:SelectedRows}"`。
+7. **200 万行数据如何把内存压到 100 MB 以内且毫秒级筛选？**
+   - 用 `ColumnarSheetTable<T>.Load(reader)` 替代 `ObservableCollection<T>` 直读数据库，直接赋值给 `ItemsSource` 即可，其余排序、筛选、汇总、合并、变更追踪与导出 API 全部无缝复用。
+8. **怎么在后台线程导出或统计，避免跨线程异常？**
+   - 导出直接 `await SheetOps.ExportViewAsync()` 或 `await Sheet.ExportAsync()`（内置异步流式写盘）；自定义统计请优先放在 `SummaryCalculator` / `SheetViewContext` 或先在 UI 线程拷贝快照再进后台线程。
+9. **合并单元格开启后，会改掉我底层集合里的金额或字段值吗？**
+   - 不会。所有自动合并、手动合并、公式 `Sum/Average/Compute` 均只作用于显示层与合并导出层，原始明细对象丝毫不变。
+10. **代码修改表格后，如何一键写回数据库并清除蓝色未保存角标？**
+    - 开启 `SheetOps.TrackChanges = true`，保存时调 `var diff = SheetOps.GetChanges()` 在数据库事务内执行 `diff.Modified` / `diff.Added` / `diff.Deleted`，事务提交后调用 `SheetOps.AcceptChanges()` 即可清脏。
